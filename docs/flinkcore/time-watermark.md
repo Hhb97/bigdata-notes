@@ -1,0 +1,101 @@
+---
+level: 深入
+tags: [Flink, 事件时间, Watermark, 乱序]
+summary: Flink 时间语义与 Watermark：事件时间、处理时间、摄入时间与乱序数据处理
+---
+
+# 时间语义与 Watermark 深入
+
+> [!ABSTRACT] 一句话版本
+> - 事件时间是数据发生的时间，处理时间是机器处理它的时间；业务统计通常必须按事件时间。
+> - Watermark 是「事件时间推进到某处」的声明，用来判断窗口何时可以触发计算。
+> - Watermark 是启发式的：设置过小会误判迟到，过大会增加延迟。
+
+## 一、三种时间语义
+
+| 时间 | 含义 | 适用场景 |
+| --- | --- | --- |
+| 处理时间 Processing Time | 机器当前时间 | 对延迟极敏感、可接受非确定性 |
+| 摄入时间 Ingestion Time | 进入 Flink 的时间 | 事件时间不可用的折中 |
+| 事件时间 Event Time | 数据里携带的业务时间 | 精确统计、乱序与回放场景 |
+
+事件时间是唯一能「重放历史得到相同结果」的语义，是生产系统的首选。
+
+<figure class="fig">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：Watermark 推进与窗口触发的关系">
+<rect class="b1" x="20" y="60" width="180" height="44" rx="9"/>
+<rect class="b2" x="225" y="60" width="180" height="44" rx="9"/>
+<rect class="b3" x="430" y="60" width="180" height="44" rx="9"/>
+<rect class="b5" x="635" y="60" width="105" height="44" rx="9"/>
+<line class="l" x1="200" y1="82" x2="225" y2="82" marker-end="url(#arr)"/>
+<line class="l" x1="405" y1="82" x2="430" y2="82" marker-end="url(#arr)"/>
+<line class="l" x1="610" y1="82" x2="635" y2="82" marker-end="url(#arr)"/>
+<text class="ts" x="110" y="73" text-anchor="middle" dominant-baseline="middle">事件时间 10:00</text>
+<text class="ts" x="110" y="92" text-anchor="middle" dominant-baseline="middle">乱序到达</text>
+<text class="ts" x="315" y="73" text-anchor="middle" dominant-baseline="middle">事件时间 10:03</text>
+<text class="ts" x="315" y="92" text-anchor="middle" dominant-baseline="middle">后到先算</text>
+<text class="ts" x="520" y="73" text-anchor="middle" dominant-baseline="middle">Watermark</text>
+<text class="ts" x="520" y="92" text-anchor="middle" dominant-baseline="middle">推进到 10:05</text>
+<text class="ts" x="687" y="73" text-anchor="middle" dominant-baseline="middle">窗口触发</text>
+<text class="ts" x="687" y="92" text-anchor="middle" dominant-baseline="middle">输出结果</text>
+<rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
+<text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">Watermark 越过窗口结束时间 → 窗口计算并输出</text>
+</svg>
+<figcaption>图 1：Watermark 推进与窗口触发的关系</figcaption>
+</figure>
+
+## 二、Watermark 如何工作
+
+Watermark 是一条特殊记录，表示「事件时间已推进到 T，早于 T 的数据理论上都已到达」。窗口在 Watermark 超过其结束时间时触发计算。
+
+**有序流**：Watermark = 当前最大事件时间 − 固定延迟。
+
+**乱序流**：用 `BoundedOutOfOrdernessWatermarks` 设定最大乱序容忍度。容忍度越大，结果越准，但输出延迟越高——这是典型的准确性与延迟权衡。
+
+> [!NOTE] 多并行度 Watermark 对齐
+> 每个子任务独立产生 Watermark，算子按「最小 Watermark」推进整体时间，避免快流把慢流数据误判为迟到。
+
+## 三、迟到数据的处理
+
+即使有 Watermark，仍可能有迟到数据：
+
+- **允许延迟（allowedLateness）**：窗口第一次触发后继续等待迟到数据，每次到来重新触发计算并更新结果。
+- **侧输出流（sideOutputLateData）**：把实在太晚的数据单独输出，供人工或补偿任务处理。
+- **无界迟到**：超过允许延迟的数据默认被丢弃，必须监控其量级。
+
+> [!WARNING] 状态保留代价
+> allowedLateness 越大，窗口状态保留越久，内存压力越大。设置前要估算「最大迟到时间 × 数据量」。
+
+## 例子：先定业务时间语义，再调 Watermark 与迟到策略
+
+三者构成一个完整的事件时间方案，缺一不可。
+
+## 深化：事件时间是业务语义，Watermark 是推进声明，允许延迟是兜底
+
+- 先确定业务按什么时间统计，再设计 Watermark 策略。
+- 乱序容忍度是准确性与延迟的旋钮，没有万能值。
+- 多并行度下按最小 Watermark 推进，避免误判迟到。
+
+> [!TIP] Watermark 不是数据
+> 它是时间推进的信号，不携带业务数据，用于触发窗口与定时器。
+
+## 常见坑
+
+1. 用处理时间统计跨天数据，作业重启或回放时结果不一致。
+2. Watermark 容忍度设得远大于实际乱序，导致输出延迟居高不下。
+3. allowedLateness 设得过大且数据量高，窗口状态撑爆内存。
+4. 忽略空闲 Source 分区，导致 Watermark 被卡住、窗口永远不触发。
+
+## 自测题
+
+> [!QUESTION] 事件时间与处理时间的核心区别是什么？
+> 事件时间是数据自带的业务发生时间，处理时间是机器处理时间；前者能保证回放一致性，后者不能。
+
+> [!QUESTION] Watermark 的作用是什么？
+> 声明事件时间推进到某点，让系统判断窗口何时可以触发计算，是处理乱序的核心机制。
+
+> [!QUESTION] 乱序容忍度调大有什么代价？
+> 结果更准确但输出延迟更高；同时状态保留时间变长，内存压力上升。
+
+> [!QUESTION] 如何处理超过允许延迟的数据？
+> 通过侧输出流单独收集，交给补偿流程处理；并监控迟到量级，避免长期丢弃数据。

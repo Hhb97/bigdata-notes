@@ -1,0 +1,100 @@
+---
+level: 深入
+tags: [Flink, 窗口, 触发器, 迟到数据]
+summary: Flink 窗口、触发器与允许延迟：滚动/滑动/会话窗口与增量计算
+---
+
+# 窗口、触发器与允许延迟
+
+> [!ABSTRACT] 一句话版本
+> - 窗口把无界流切成有界桶，是流上聚合的核心抽象。
+> - 滚动窗口不重叠、滑动窗口重叠、会话窗口按活跃间隔切分。
+> - 触发器决定何时输出，允许延迟决定输出后还能不能修正。
+
+## 一、三类窗口对比
+
+| 窗口 | 划分方式 | 特点 | 场景 |
+| --- | --- | --- | --- |
+| 滚动 Tumbling | 固定长度、不重叠 | 每个元素属于一个窗口 | 每分钟 PV |
+| 滑动 Sliding | 固定长度、有重叠 | 一个元素可属多个窗口 | 最近 5 分钟每 1 分钟统计 |
+| 会话 Session | 按空闲gap切分 | 长度不固定 | 用户行为会话分析 |
+
+**全局窗口（GlobalWindow）**需要自定义触发器才会输出，是 CEP 等场景的基础。
+
+<figure class="fig">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：窗口计算的四个组件">
+<rect class="b1" x="20" y="60" width="140" height="40" rx="9"/>
+<rect class="b2" x="185" y="60" width="140" height="40" rx="9"/>
+<rect class="b3" x="350" y="60" width="140" height="40" rx="9"/>
+<rect class="b5" x="515" y="60" width="140" height="40" rx="9"/>
+<rect class="b1" x="680" y="60" width="60" height="40" rx="9"/>
+<line class="l" x1="160" y1="80" x2="185" y2="80" marker-end="url(#arr)"/>
+<line class="l" x1="325" y1="80" x2="350" y2="80" marker-end="url(#arr)"/>
+<line class="l" x1="490" y1="80" x2="515" y2="80" marker-end="url(#arr)"/>
+<line class="l" x1="655" y1="80" x2="680" y2="80" marker-end="url(#arr)"/>
+<text class="ts" x="90" y="71" text-anchor="middle" dominant-baseline="middle">数据流</text>
+<text class="ts" x="90" y="90" text-anchor="middle" dominant-baseline="middle">持续到达</text>
+<text class="ts" x="255" y="71" text-anchor="middle" dominant-baseline="middle">Assigner</text>
+<text class="ts" x="255" y="90" text-anchor="middle" dominant-baseline="middle">分配窗口</text>
+<text class="ts" x="420" y="71" text-anchor="middle" dominant-baseline="middle">Trigger</text>
+<text class="ts" x="420" y="90" text-anchor="middle" dominant-baseline="middle">判断触发</text>
+<text class="ts" x="585" y="71" text-anchor="middle" dominant-baseline="middle">函数</text>
+<text class="ts" x="585" y="90" text-anchor="middle" dominant-baseline="middle">增量聚合</text>
+<text class="ts" x="710" y="71" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ts" x="710" y="90" text-anchor="middle" dominant-baseline="middle">输出</text>
+<rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
+<text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">Assigner 决定归属，Trigger 决定时机，函数决定结果</text>
+</svg>
+<figcaption>图 1：窗口计算的四个组件</figcaption>
+</figure>
+
+## 二、窗口的组成部分
+
+一个完整的窗口计算包含：
+
+1. **WindowAssigner**：决定元素进哪个窗口。
+2. **Trigger**：决定窗口何时触发计算（如 `EventTimeTrigger`）。
+3. **Evictor**（可选）：触发前移除部分元素，如保留最后 N 条。
+4. **窗口函数**：增量聚合（`reduce`/`aggregate`）或全量处理（`process`）。
+
+> [!TIP] 优先增量聚合
+> `aggregate` 只保留聚合状态，内存占用低；`process` 保留全部元素，适合需要访问明细的逻辑。能用增量就别用全量。
+
+## 三、触发器与自定义
+
+触发器返回三种结果：`CONTINUE`（继续等待）、`FIRE`（输出结果但保留窗口）、`PURGE`（输出结果并清理窗口）。
+
+典型用法：`ProcessingTimeTrigger` + `EventTimeTrigger` 组合，实现「准时按事件时间输出，超时按处理时间兜底」。自定义触发器能实现「达到 N 条就提前输出」这类业务需求。
+
+## 例子：窗口是流上聚合的核心抽象，理解组件比记住 API 更重要
+
+assigner、trigger、函数三者各自决定一个关键问题。
+
+## 深化：Assigner 定归属，Trigger 定时机，函数定结果
+
+- 窗口不是「等数据满了再算」，而是由触发器在合适时机输出。
+- 增量聚合状态小、性能好，是首选；全量处理用于必须看明细的场景。
+- 允许延迟让窗口结果可修正，但代价是状态保留更久。
+
+> [!TIP] 滑动窗口元素会重复归属
+> 同一个元素会进入多个重叠窗口，计算量与窗口重叠度成正比。
+
+## 常见坑
+
+1. 用全量 process 窗口函数做简单 SUM，导致状态膨胀。
+2. 滑动步长设得过小，窗口数量暴增、计算成本成倍上升。
+3. 以为 Trigger 触发后窗口状态就清理了，实际 FIRE 会保留状态。
+
+## 自测题
+
+> [!QUESTION] 滚动、滑动、会话窗口的区别是什么？
+> 滚动窗口固定且不重叠；滑动窗口固定且重叠，一个元素可属多个窗口；会话窗口按活跃间隔切分，长度不固定。
+
+> [!QUESTION] 窗口由哪些组件构成？
+> WindowAssigner、Trigger、可选 Evictor 与窗口函数。
+
+> [!QUESTION] 为什么优先使用增量聚合函数？
+> 它只保留聚合状态，内存占用低、性能好；全量函数保留所有元素，适合需要明细的场景。
+
+> [!QUESTION] Trigger 的 FIRE 和 PURGE 有什么区别？
+> FIRE 输出结果但保留窗口状态，可后续修正；PURGE 输出后清理窗口状态。
