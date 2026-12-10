@@ -89,7 +89,21 @@ summary: 数据湖表格式对比：Iceberg、Hudi、Delta Lake 的核心机制
 
 ## 例子：先理解元数据层，再比较三者强项
 
-这能避免陷入 API 细节，抓住湖仓一体的本质。
+Iceberg 的一次提交，元数据是一条链：
+
+```text
+catalog 里的指针
+  └─ metadata.json     表的当前状态，含快照列表
+       └─ manifest list  这个快照包含哪些 manifest
+            └─ manifest    各自管哪些数据文件，附带列统计
+                 └─ data files  真正的 Parquet
+```
+
+读的时候自顶向下走，每一层都能剪枝：manifest list 按分区范围剪，manifest 按列统计剪，真正打开的数据文件可能只占总数的百分之几。
+
+写的时候反过来：先把数据文件写好（这一步可以很慢，不影响任何读者），然后生成新的 manifest 和 manifest list，最后**把 catalog 里的指针从旧 metadata.json 原子地换成新的**。整个提交的原子性，就落在最后这一次指针替换上。
+
+这条链同时解释了三件事：为什么提交耗时和文件数无关（只换指针），为什么能时间旅行（旧快照的 manifest 还在），以及为什么会有「孤儿文件」（提交失败时数据文件已经写出去了，但没人引用）——所以 Iceberg 要配 `remove_orphan_files` 定期清理。
 
 ## 深化：元数据层 + 原子提交 + 快照 = 数据湖的表语义
 
@@ -99,6 +113,59 @@ summary: 数据湖表格式对比：Iceberg、Hudi、Delta Lake 的核心机制
 
 > [!TIP] 湖表格式不等于数据库
 > 它提供表级 ACID 与快照，但不提供行级事务与索引，也不要当 OLTP 用。
+
+## 进阶：乐观并发：写的人一多，就开始互相顶掉
+
+那次「原子地换指针」是一个 compare-and-swap：
+
+<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：两个写者在快照指针上的乐观并发与重试">
+<text class="th" x="380" y="28" text-anchor="middle">提交是一次 CAS：谁先换掉指针，谁就赢</text>
+<rect class="b1" x="30" y="62" width="200" height="34" rx="8"/>
+<text class="ts" x="130" y="79" text-anchor="middle" dominant-baseline="middle">作业 A 读到 snapshot 7</text>
+<rect class="b3" x="30" y="108" width="200" height="34" rx="8"/>
+<text class="ts" x="130" y="125" text-anchor="middle" dominant-baseline="middle">作业 B 读到 snapshot 7</text>
+<line class="la" x1="230" y1="79" x2="286" y2="92" marker-end="url(#arr-a)"/>
+<line class="la" x1="230" y1="125" x2="286" y2="114" marker-end="url(#arr-a)"/>
+<rect class="b5" x="290" y="70" width="180" height="64" rx="9"/>
+<text class="ts" x="380" y="92" text-anchor="middle" dominant-baseline="middle">CAS：期望还是 7</text>
+<text class="ts" x="380" y="114" text-anchor="middle" dominant-baseline="middle">成功则写成 8</text>
+<line class="l" x1="470" y1="92" x2="516" y2="79" marker-end="url(#arr)"/>
+<line class="l" x1="470" y1="114" x2="516" y2="125" marker-end="url(#arr)"/>
+<rect class="b2" x="520" y="62" width="210" height="34" rx="8"/>
+<text class="ts" x="625" y="79" text-anchor="middle" dominant-baseline="middle">A 成功，snapshot = 8</text>
+<rect class="b4" x="520" y="108" width="210" height="34" rx="8"/>
+<text class="ts" x="625" y="125" text-anchor="middle" dominant-baseline="middle">B 失败，期望值已变</text>
+<line class="la" x1="625" y1="142" x2="560" y2="150" marker-end="url(#arr-a)"/>
+<rect class="bg" x="290" y="152" width="380" height="46" rx="9"/>
+<text class="ts" x="480" y="170" text-anchor="middle" dominant-baseline="middle">B 重读 snapshot 8，重算冲突，再提交</text>
+<text class="ts" x="480" y="190" text-anchor="middle" dominant-baseline="middle">默认最多重试 4 次，撑不住就直接报错</text>
+<text class="ta" x="380" y="222" text-anchor="middle">提交耗时 × 并发写者数 大于提交间隔，就开始雪崩</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">10 个作业各自每分钟提交一次，就是每分钟 10 次 CAS</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">降冲突要减少写者或拉长间隔，而不是加大重试次数</text>
+</svg>
+<figcaption>图 3：单写者时毫无存在感的机制，多写者时会互相顶掉</figcaption>
+</figure>
+
+作业读到当前快照是 7，算完之后尝试把指针从 7 换成 8。如果这期间别人已经换成了 8，CAS 失败，它必须重读、重新生成元数据、再试一次。
+
+单写者的时候这套机制毫无存在感。多写者就不一样了，把数字代进去：
+
+```text
+10 个 Flink 作业写同一张表
+每个作业每 1 分钟 commit 一次
+→ 每分钟 10 次提交，平均间隔 6 秒
+```
+
+只要一次 commit 的耗时明显小于 6 秒，大家错峰就过去了。但 commit 耗时会随表的 manifest 数量增长——表越大、小文件越多，读写元数据越慢。等它涨到 6 秒以上，冲突就开始常态化：重试本身又占用时间，进一步推高耗时，形成正反馈。默认重试次数只有 4，撑不住就直接报错。
+
+解法的方向是**减少写者或拉长间隔**，不是加大重试次数：
+
+- 区分操作类型：纯追加的提交冲突后重试通常能很快合并通过，真正难受的是 overwrite、delete 这类要做校验的提交——把它们错开排期，别和流式写入挤在一起。
+- 多个作业写同一张表时，让它们各自写不重叠的分区，减少校验范围。
+- 把 commit 间隔从 1 分钟拉到 5 分钟，用延迟换提交频率。
+- 定期 compaction 和过期快照，控制 manifest 数量，让单次 commit 一直很快。
 
 ## 常见坑
 

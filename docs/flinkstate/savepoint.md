@@ -106,7 +106,31 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 
 ## 例子：变更前做快照，算子上设 UID，恢复要演练
 
-这三条是生产级 Flink 作业可维护性的基本要求。
+一次标准的升级，三条命令：
+
+```text
+# 1. 停之前先存一份
+flink savepoint JOB_ID s3://bucket/savepoints
+
+# 2. 停止作业
+flink cancel JOB_ID
+
+# 3. 用新包从 savepoint 起
+flink run -s s3://bucket/savepoints/savepoint-xxx new-job.jar
+```
+
+更推荐的是把前两步合成一条：
+
+```text
+flink stop --savepointPath s3://bucket/savepoints JOB_ID
+```
+
+区别在于 `stop-with-savepoint` 会先让 Source 停止读取、把在途数据排空、再做快照，得到的是一个**干净的边界**；而 `savepoint` 加 `cancel` 之间有个窗口，这段时间的数据要靠 Checkpoint 语义去兜。
+
+第三步最容易出事。如果新包在 map 和 reduce 之间插了一个 filter，而这些算子都没设 `uid()`，Flink 自动生成的算子 ID 会因为拓扑变化而改变，恢复时匹配不上旧状态。这时有两种结局：
+
+- 不加 `--allowNonRestoredState`：作业**起不来**，报状态无法映射。这其实是好结局，它拦住了你。
+- 加了 `--allowNonRestoredState`：作业**起来了**，但 reduce 的状态是空的，所有累计值从零开始。线上表现是指标突然掉到 0，而日志里只有一行 WARN。
 
 ## 深化：Savepoint 用于变更，Checkpoint 用于容错，UID 是兼容性的锚
 
@@ -116,6 +140,66 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 
 > [!TIP] Checkpoint 不能替代 Savepoint
 > Checkpoint 自动清理且格式可能随版本变化，不适合作为长期升级快照。
+
+## 进阶：没设 uid 的那天，状态去哪了
+
+Flink 恢复状态时，是按**算子 ID** 把 savepoint 里的状态匹配回新作业的算子的：
+
+<figure class="fig">
+<svg viewBox="0 0 760 296" class="dg" role="img" aria-label="图 3：插入算子导致自动生成的算子 ID 变化，状态匹配不上">
+<text class="th" x="380" y="28" text-anchor="middle">改一行代码，自动生成的算子 ID 全变了</text>
+<text class="ts" x="24" y="80" dominant-baseline="middle">升级前</text>
+<rect class="b1" x="80" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="145" y="74" text-anchor="middle" dominant-baseline="middle">source</text>
+<text class="ts" x="145" y="90" text-anchor="middle" dominant-baseline="middle">ID a1b2</text>
+<rect class="b1" x="230" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="295" y="74" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="295" y="90" text-anchor="middle" dominant-baseline="middle">ID c3d4</text>
+<rect class="b1" x="380" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="445" y="74" text-anchor="middle" dominant-baseline="middle">reduce</text>
+<text class="ts" x="445" y="90" text-anchor="middle" dominant-baseline="middle">ID e5f6</text>
+<rect class="b1" x="530" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="595" y="74" text-anchor="middle" dominant-baseline="middle">sink</text>
+<text class="ts" x="595" y="90" text-anchor="middle" dominant-baseline="middle">ID g7h8</text>
+<line class="ld" x1="24" y1="118" x2="736" y2="118"/>
+<text class="ts" x="24" y="160" dominant-baseline="middle">升级后</text>
+<rect class="b1" x="80" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="132" y="154" text-anchor="middle" dominant-baseline="middle">source</text>
+<text class="ts" x="132" y="170" text-anchor="middle" dominant-baseline="middle">ID x9y8</text>
+<rect class="b4" x="194" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="246" y="154" text-anchor="middle" dominant-baseline="middle">filter 新增</text>
+<text class="ts" x="246" y="170" text-anchor="middle" dominant-baseline="middle">ID m2n3</text>
+<rect class="b1" x="308" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="360" y="154" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="360" y="170" text-anchor="middle" dominant-baseline="middle">ID p4q5</text>
+<rect class="b1" x="422" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="474" y="154" text-anchor="middle" dominant-baseline="middle">reduce</text>
+<text class="ts" x="474" y="170" text-anchor="middle" dominant-baseline="middle">ID r6s7</text>
+<rect class="b1" x="536" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="588" y="154" text-anchor="middle" dominant-baseline="middle">sink</text>
+<text class="ts" x="588" y="170" text-anchor="middle" dominant-baseline="middle">ID t8u9</text>
+<text class="ta" x="380" y="200" text-anchor="middle">插入一个算子，后面所有算子的自动 ID 都变了</text>
+<text class="ta" x="380" y="226" text-anchor="middle">恢复时匹配不上，状态被当成新算子从零开始</text>
+<rect class="bg" x="40" y="240" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="258" text-anchor="middle" dominant-baseline="middle">显式写 uid 之后，算子 ID 由你决定，插算子也不影响匹配</text>
+<text class="ts" x="380" y="278" text-anchor="middle" dominant-baseline="middle">allowNonRestoredState 能让作业起来，但它是在默许状态丢失</text>
+</svg>
+<figcaption>图 3：uid 是状态的身份证，改掉它等于换个人去取行李</figcaption>
+</figure>
+
+这个 ID 的来源只有两种：
+
+1. 你显式写了 `uid("order-reduce")`，ID 就是它，和拓扑无关。
+2. 你没写，Flink 根据算子在作业图里的位置和上下游关系生成一个 hash。
+
+第二种的问题在于「位置」会变。插入一个算子、改变链路、甚至调换两个 `map` 的顺序，都会让后面算子的自动 hash 改掉。状态还好端端地躺在 savepoint 里，只是没人认领了。
+
+所以生产作业的规矩很简单：**所有有状态的算子都显式设 `uid()`，并且一旦设了就不要改**。uid 是状态的身份证，改 uid 等于换个人去取行李。
+
+还有两件容易一起漏掉的事：
+
+- **状态的数据结构也要兼容。** uid 对上了，但 `ValueState` 里的类型换了、字段类型变了，恢复一样会失败。用 Avro 或 POJO 这类支持 schema 演进的类型，比退化成 Kryo 稳得多。
+- **演练要在升级之前做，不是出事之后。** 定期拿生产 savepoint 在预发环境起一次作业，是唯一能提前发现这些问题的办法。真到了要回滚的那一刻才第一次试，基本来不及。
 
 ## 常见坑
 

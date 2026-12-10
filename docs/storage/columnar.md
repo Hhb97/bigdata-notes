@@ -103,7 +103,25 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 
 ## 例子：列裁剪看布局，下推看统计，性能看文件大小
 
-这三点决定列式存储能否真正发挥作用。
+一张 200 列、10 亿行的事实表，列式存储后约 1 TB。典型查询：
+
+```sql
+SELECT user_id, amount, city
+FROM orders
+WHERE dt = '2024-06-01'
+```
+
+三层削减，每一层砍掉一个数量级：
+
+| 阶段 | 读取量 | 靠什么 |
+| --- | --- | --- |
+| 行式存储 | 1 TB | 必须整行读出来，再丢掉 197 列 |
+| 列裁剪 | 约 15 GB | 只读 3 列，3/200 ≈ 1.5% |
+| 谓词下推 | 约 1.5 GB | row group 的 min/max 统计把 90% 的块整块跳过 |
+
+从 1 TB 到 1.5 GB，差了近 700 倍，而 SQL 一个字没改。
+
+但第三层有个前提很容易被忽略：**统计信息能不能用，取决于数据有没有按过滤列聚集**。如果 `dt` 在文件里是随机分布的，每个 row group 的 min/max 都横跨整个日期范围，下推就一个块都跳不掉。所以写入时按 `dt` 分区或排序，和建索引是一个性质的事——**它不是查询优化，是写入时就要做的决定**。
 
 ## 深化：列裁剪、压缩编码与谓词下推是列式存储的三板斧
 
@@ -113,6 +131,49 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 
 > [!TIP] 列式不适合高频单行更新
 > 更新一行要重写整个 row group，OLTP 场景请用行式存储。
+
+## 进阶：文件切多大，是查询性能里最被低估的一个数
+
+同样 1 TB 数据，切成不同大小，差别不在存储，在查询：
+
+<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：同样 1 TB 数据切成不同文件大小对查询的影响">
+<text class="th" x="380" y="28" text-anchor="middle">同样 1 TB 数据，切成多大的文件</text>
+<rect class="bg" x="27" y="52" width="226" height="168" rx="10"/>
+<text class="th" x="140" y="76" text-anchor="middle">每个 2 MB</text>
+<text class="ts" x="140" y="104" text-anchor="middle">文件数 50 万</text>
+<text class="ts" x="140" y="126" text-anchor="middle">要 open 50 万次</text>
+<text class="ts" x="140" y="148" text-anchor="middle">元数据开销压垮查询</text>
+<text class="ts" x="140" y="170" text-anchor="middle">调度任务数也爆炸</text>
+<text class="ta" x="140" y="196" text-anchor="middle">太碎</text>
+<rect class="bg" x="267" y="52" width="226" height="168" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">每个 256 MB</text>
+<text class="ts" x="380" y="104" text-anchor="middle">文件数 4000</text>
+<text class="ts" x="380" y="126" text-anchor="middle">扫描开销可以忽略</text>
+<text class="ts" x="380" y="148" text-anchor="middle">row group 裁剪有效</text>
+<text class="ts" x="380" y="170" text-anchor="middle">并行度够用</text>
+<text class="ta" x="380" y="196" text-anchor="middle">甜点区</text>
+<rect class="bg" x="507" y="52" width="226" height="168" rx="10"/>
+<text class="th" x="620" y="76" text-anchor="middle">每个 4 GB</text>
+<text class="ts" x="620" y="104" text-anchor="middle">文件数 250</text>
+<text class="ts" x="620" y="126" text-anchor="middle">并行度上限只有 250</text>
+<text class="ts" x="620" y="148" text-anchor="middle">裁剪粒度太粗</text>
+<text class="ts" x="620" y="170" text-anchor="middle">单个任务要读很久</text>
+<text class="ta" x="620" y="196" text-anchor="middle">太大</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">128 MB 到 512 MB 是经验区间，和块大小、分片建议都对得上</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">流式写入天然产生小文件，所以湖表必须配周期性 compaction</text>
+</svg>
+<figcaption>图 3：文件切多大，是查询性能里最被低估的一个数</figcaption>
+</figure>
+
+**2 MB 一个，50 万个文件。** 每读一个 Parquet 文件至少要：open、读 footer（几 KB 的元数据）、解析 schema 和统计。在对象存储上一次 open 的往返就是几十毫秒，50 万次即使并发 100 也要分钟级，而真正读数据可能只要几秒。更糟的是调度：引擎要为这些文件生成几十万个 task，光调度开销就压垮了作业。
+
+**4 GB 一个，250 个文件。** 另一个极端。并行度被文件数卡死在 250，加再多机器也没用；row group 的裁剪虽然还在，但一个任务要串行读完 4 GB，长尾很明显。
+
+**256 MB 一个，4000 个文件。** 元数据开销可以忽略，并行度够用，和 HDFS block 大小、对象存储的分片建议也都对得上。经验区间是 128 MB 到 512 MB。
+
+流式写入天然产生小文件：每次 checkpoint 提交一批，间隔越短文件越碎。所以**凡是有流式写入的湖表，compaction 就不是可选项**，而是和写入作业一起上线的配套设施。
 
 ## 常见坑
 

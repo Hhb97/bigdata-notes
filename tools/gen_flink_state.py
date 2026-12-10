@@ -123,6 +123,120 @@ FIG_SAVEPOINT_UPGRADE = '''<figure class="fig">
 <figcaption>图 2：升级能不能回退，取决于升级前那一步做没做</figcaption>
 </figure>'''
 
+FIG_STATE_ACCESS = '''<figure class="fig">
+<svg viewBox="0 0 760 310" class="dg" role="img" aria-label="图 3：两种状态后端一次 state 访问所经过的路径对比">
+<text class="th" x="380" y="28" text-anchor="middle">同一次状态访问，两个后端走的路不一样</text>
+<rect class="bg" x="30" y="52" width="330" height="160" rx="10"/>
+<text class="th" x="195" y="74" text-anchor="middle">HashMapStateBackend</text>
+<rect class="b1" x="60" y="94" width="270" height="34" rx="7"/>
+<text class="ts" x="195" y="111" text-anchor="middle" dominant-baseline="middle">直接拿到堆上的对象引用</text>
+<text class="ts" x="195" y="152" text-anchor="middle">没有序列化，没有磁盘访问</text>
+<text class="ts" x="195" y="176" text-anchor="middle">上限是 TM 的堆内存</text>
+<text class="ta" x="195" y="200" text-anchor="middle">量级：100 纳秒</text>
+<rect class="bg" x="400" y="52" width="330" height="160" rx="10"/>
+<text class="th" x="565" y="74" text-anchor="middle">EmbeddedRocksDBStateBackend</text>
+<rect class="b2" x="425" y="92" width="280" height="26" rx="6"/>
+<text class="ts" x="565" y="105" text-anchor="middle" dominant-baseline="middle">序列化 key，查 MemTable</text>
+<rect class="b2" x="425" y="124" width="280" height="26" rx="6"/>
+<text class="ts" x="565" y="137" text-anchor="middle" dominant-baseline="middle">未命中则查 BlockCache</text>
+<rect class="b4" x="425" y="156" width="280" height="26" rx="6"/>
+<text class="ts" x="565" y="169" text-anchor="middle" dominant-baseline="middle">再未命中则读 SST 文件</text>
+<text class="ta" x="565" y="200" text-anchor="middle">量级：1 到 10 微秒</text>
+<text class="ta" x="380" y="236" text-anchor="middle">差一到两个数量级，所以调优重点是减少访问次数</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">把整个 Map 塞进 ValueState，每次读写都要序列化整个 Map</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">换成 MapState 之后只动一个 entry，这是最划算的一次改动</text>
+</svg>
+<figcaption>图 3：一次状态访问的真实路径，决定了调优该往哪使劲</figcaption>
+</figure>'''
+
+FIG_CKPT_PHASES = '''<figure class="fig">
+<svg viewBox="0 0 760 310" class="dg" role="img" aria-label="图 3：Checkpoint 四个阶段各自变慢时对应的原因">
+<text class="th" x="380" y="28" text-anchor="middle">Checkpoint 慢，先看哪一段长</text>
+<rect class="b1" x="30" y="58" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="76" text-anchor="middle" dominant-baseline="middle">Start Delay</text>
+<text class="ta" x="240" y="81">barrier 排在数据后面 —— 典型反压</text>
+<rect class="b2" x="30" y="102" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="120" text-anchor="middle" dominant-baseline="middle">Alignment</text>
+<text class="ta" x="240" y="125">多路输入进度差得多 —— 倾斜或某路慢</text>
+<rect class="b3" x="30" y="146" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="164" text-anchor="middle" dominant-baseline="middle">Sync</text>
+<text class="ta" x="240" y="169">同步快照阶段长 —— 自定义状态或 timer 多</text>
+<rect class="b5" x="30" y="190" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="208" text-anchor="middle" dominant-baseline="middle">Async</text>
+<text class="ta" x="240" y="213">状态上传慢 —— 状态太大或带宽不够</text>
+<text class="ta" x="380" y="248" text-anchor="middle">四段对应四类原因，只调 timeout 一段都治不了</text>
+<rect class="bg" x="40" y="262" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="280" text-anchor="middle" dominant-baseline="middle">该盯的不是「这次成没成」，是 Async 耗时的增长趋势</text>
+<text class="ts" x="380" y="300" text-anchor="middle" dominant-baseline="middle">它贴着 timeout 爬上来的那天，作业就会连续失败然后重启</text>
+</svg>
+<figcaption>图 3：四段的解法完全不重叠，调超时相当于把体温计调高</figcaption>
+</figure>'''
+
+FIG_TXN_TIMEOUT = '''<figure class="fig">
+<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 3：事务存活时间与 broker 最长事务时间的冲突">
+<text class="th" x="380" y="28" text-anchor="middle">事务活多久，决定了你能恢复多慢</text>
+<text class="ts" x="120" y="72" text-anchor="middle">Checkpoint N</text>
+<text class="ts" x="300" y="72" text-anchor="middle">Checkpoint N+1</text>
+<text class="ts" x="640" y="72" text-anchor="middle">恢复完成</text>
+<rect class="b3" x="120" y="86" width="180" height="28" rx="7"/>
+<text class="ts" x="210" y="100" text-anchor="middle" dominant-baseline="middle">事务 1：开启到提交</text>
+<rect class="b4" x="300" y="122" width="340" height="28" rx="7"/>
+<text class="ts" x="470" y="136" text-anchor="middle" dominant-baseline="middle">事务 2：开启后遇到故障，恢复才提交</text>
+<rect class="bg" x="300" y="158" width="260" height="24" rx="7"/>
+<text class="ts" x="430" y="170" text-anchor="middle" dominant-baseline="middle">broker 允许的最长事务时间</text>
+<line class="ld" x1="560" y1="80" x2="560" y2="190"/>
+<text class="ta" x="380" y="208" text-anchor="middle">超过这条线，broker 会直接 abort，这段数据就没了</text>
+<rect class="bg" x="40" y="222" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">下界：Checkpoint 间隔 × 可容忍失败次数 + 恢复时间</text>
+<text class="ts" x="380" y="260" text-anchor="middle" dominant-baseline="middle">上界：broker 的 transaction.max.timeout.ms，默认 15 分钟</text>
+</svg>
+<figcaption>图 3：事务超时要从两头夹，算出来下界大于上界就是架构不成立</figcaption>
+</figure>'''
+
+FIG_UID_MATCH = '''<figure class="fig">
+<svg viewBox="0 0 760 296" class="dg" role="img" aria-label="图 3：插入算子导致自动生成的算子 ID 变化，状态匹配不上">
+<text class="th" x="380" y="28" text-anchor="middle">改一行代码，自动生成的算子 ID 全变了</text>
+<text class="ts" x="24" y="80" dominant-baseline="middle">升级前</text>
+<rect class="b1" x="80" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="145" y="74" text-anchor="middle" dominant-baseline="middle">source</text>
+<text class="ts" x="145" y="90" text-anchor="middle" dominant-baseline="middle">ID a1b2</text>
+<rect class="b1" x="230" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="295" y="74" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="295" y="90" text-anchor="middle" dominant-baseline="middle">ID c3d4</text>
+<rect class="b1" x="380" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="445" y="74" text-anchor="middle" dominant-baseline="middle">reduce</text>
+<text class="ts" x="445" y="90" text-anchor="middle" dominant-baseline="middle">ID e5f6</text>
+<rect class="b1" x="530" y="62" width="130" height="36" rx="8"/>
+<text class="ts" x="595" y="74" text-anchor="middle" dominant-baseline="middle">sink</text>
+<text class="ts" x="595" y="90" text-anchor="middle" dominant-baseline="middle">ID g7h8</text>
+<line class="ld" x1="24" y1="118" x2="736" y2="118"/>
+<text class="ts" x="24" y="160" dominant-baseline="middle">升级后</text>
+<rect class="b1" x="80" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="132" y="154" text-anchor="middle" dominant-baseline="middle">source</text>
+<text class="ts" x="132" y="170" text-anchor="middle" dominant-baseline="middle">ID x9y8</text>
+<rect class="b4" x="194" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="246" y="154" text-anchor="middle" dominant-baseline="middle">filter 新增</text>
+<text class="ts" x="246" y="170" text-anchor="middle" dominant-baseline="middle">ID m2n3</text>
+<rect class="b1" x="308" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="360" y="154" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="360" y="170" text-anchor="middle" dominant-baseline="middle">ID p4q5</text>
+<rect class="b1" x="422" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="474" y="154" text-anchor="middle" dominant-baseline="middle">reduce</text>
+<text class="ts" x="474" y="170" text-anchor="middle" dominant-baseline="middle">ID r6s7</text>
+<rect class="b1" x="536" y="142" width="104" height="36" rx="8"/>
+<text class="ts" x="588" y="154" text-anchor="middle" dominant-baseline="middle">sink</text>
+<text class="ts" x="588" y="170" text-anchor="middle" dominant-baseline="middle">ID t8u9</text>
+<text class="ta" x="380" y="200" text-anchor="middle">插入一个算子，后面所有算子的自动 ID 都变了</text>
+<text class="ta" x="380" y="226" text-anchor="middle">恢复时匹配不上，状态被当成新算子从零开始</text>
+<rect class="bg" x="40" y="240" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="258" text-anchor="middle" dominant-baseline="middle">显式写 uid 之后，算子 ID 由你决定，插算子也不影响匹配</text>
+<text class="ts" x="380" y="278" text-anchor="middle" dominant-baseline="middle">allowNonRestoredState 能让作业起来，但它是在默许状态丢失</text>
+</svg>
+<figcaption>图 3：uid 是状态的身份证，改掉它等于换个人去取行李</figcaption>
+</figure>'''
+
+
 def gen():
     write(
         'flinkstate/state-backend', '深入', ['Flink', '状态', 'StateBackend', 'RocksDB'],
@@ -185,7 +299,44 @@ RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增
             ('Broadcast State 适合什么场景？', '规则、维表等需要被所有并行实例共享的小数据，广播到每个算子实例用于本地关联。'),
         ],
         ('先定状态类型，再定后端，最后定 TTL',
-         '这三步决定状态计算的正确性、性能与容量边界。'))
+         '''
+先算一笔账，再选后端。需求：按 userId 保存最近 30 天的行为摘要，活跃用户 2000 万，每个 key 的状态约 2 KB。
+
+```text
+状态总量 = 2000 万 × 2 KB ≈ 40 GB
+```
+
+40 GB 这个数字一出来，`HashMapStateBackend` 就直接出局了——它把状态放在 TM 的 JVM 堆上，40 GB 意味着单个 TM 要几十 GB 堆，GC 停顿会先把作业拖垮。剩下的选择是 `EmbeddedRocksDBStateBackend`：状态落本地磁盘，堆里只放索引和缓存。
+
+接着定 TTL。30 天是业务提的，但真正被频繁访问的是最近几天：
+
+| TTL | 状态总量 | 全量上传耗时（按 100 MB/s） |
+| --- | --- | --- |
+| 30 天 | 40 GB | 约 7 分钟 |
+| 7 天 | 约 9 GB | 约 1.5 分钟 |
+| 1 天 | 约 1.3 GB | 约 13 秒 |
+
+把 TTL 从 30 天压到 7 天，状态小了四倍多，受影响的只是「30 天前的老用户第一次回来时摘要要重建」。这个代价通常比扛着 40 GB 状态小得多。
+
+顺序不能反：**先定状态类型**（Keyed 还是 Operator，ValueState 还是 MapState）决定能不能按 key 清理，**再定后端**决定容量天花板，**最后定 TTL** 决定稳态大小。TTL 要是定在最前面，常常会发现状态结构根本不支持按时间清理。'''),
+        ('一次状态访问，两个后端走的路不一样',
+         '''
+同样一行 `state.value()`，换个后端，成本差一到两个数量级：
+
+''' + FIG_STATE_ACCESS + '''
+
+`HashMapStateBackend` 的 `value()` 就是一次哈希表查找，拿到的是堆上原来那个对象的引用——不用反序列化，`update()` 也只是把引用放回去。代价是状态全在堆里，规模受限于内存，而且大堆的 Full GC 会直接变成作业停顿。
+
+`EmbeddedRocksDBStateBackend` 的每一次访问都要：序列化 key、查 MemTable、查 BlockCache、必要时读 SST 文件、再反序列化 value。即使全部命中内存，也比堆上访问慢得多。
+
+这条差异决定了 RocksDB 作业的调优方向：**减少访问次数，而不是加机器**。
+
+- 用 `MapState` 比把整个 Map 塞进 `ValueState` 快得多——后者每次读写都要序列化整个 Map。
+- 能合并的读写要合并，循环里反复 `value()` / `update()` 是最常见的性能杀手。
+- 调大 BlockCache、开启 bloom filter 能提高命中率，但改不了「每次都要序列化」这一条。
+
+> [!NOTE] 托管内存不是堆内存
+> RocksDB 的 BlockCache 和 write buffer 走的是 Flink 的托管内存（managed memory），不在 JVM 堆里。调 `taskmanager.memory.managed.fraction` 才有用，调堆大小没用——这是 RocksDB 作业最常见的调错位置。'''))
 
     write(
         'flinkstate/checkpoint', '深入', ['Flink', 'Checkpoint', 'Barrier', '一致性快照'],
@@ -247,7 +398,43 @@ RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增
             ('Checkpoint 失败后会发生什么？', '回滚到最近一次成功的 Checkpoint，并重放其后的数据；下游需能处理重复或参与两阶段提交。'),
         ],
         ('Barrier 是机制，对齐是语义，参数是权衡',
-         '理解这三层，才能调出既稳定又高效的 Checkpoint 配置。'))
+         '''
+一组看起来很正常的参数，算一下它的实际行为：
+
+```text
+checkpointInterval          = 60s
+minPauseBetweenCheckpoints  = 30s
+checkpointTimeout           = 120s
+tolerableFailureNumber      = 3
+```
+
+UI 上看到一次 Checkpoint 实际耗时 45 秒，拆开是：Start Delay 2s + Alignment 3s + Sync 2s + Async 38s。
+
+关键推论：**实际间隔不是 60 秒**。`minPause` 要求上一次结束到下一次开始至少隔 30 秒，于是
+
+```text
+实际间隔 = max(interval, duration + minPause)
+         = max(60, 45 + 30) = 75s
+```
+
+配了 60 秒，实际是 75 秒一次。按「60 秒一次」去估算故障后的重放量，会少估四分之一。
+
+再看超时：45 秒离 120 秒还有余量，但 Async 那 38 秒是随状态增长的。状态翻三倍，Async 就可能到 110 秒，离超时只差一步；连续失败 3 次（`tolerableFailureNumber`）作业就会被判失败并重启。所以真正该盯的指标不是「这次成没成」，而是 **Async 耗时的增长趋势**。'''),
+        ('Checkpoint 慢，四段里只有一段是你想的那个',
+         '''
+Flink UI 的 Checkpoint 详情页把一次快照拆成四段，每一段慢对应完全不同的原因：
+
+''' + FIG_CKPT_PHASES + '''
+
+**Start Delay 长**说明 barrier 从进入算子到被处理之间等了很久。barrier 是跟在数据后面排队的，算子忙不过来时它就排在队尾——这一段长，几乎等同于说「这里有反压」。调 Checkpoint 参数没用，要去找瓶颈算子。
+
+**Alignment 长**说明多个输入通道的进度差得多：某一路数据多、某一路慢，快的那路要缓冲着等慢的那路。这通常是数据倾斜，或者上游某个并行实例被拖住了。非对齐 Checkpoint 可以绕开这一段，代价是把 in-flight 数据也写进快照，快照会变大。
+
+**Sync 长**是算子同步阶段的活：刷写缓冲、处理 timer、执行自定义的 `snapshotState()`。大量 timer，或者在 `snapshotState()` 里做重活，这一段就会鼓起来。
+
+**Async 长**是状态上传：状态太大，或者远端存储带宽不够、小文件太多。增量 Checkpoint 能减少每次的上传量，但减不了第一次。
+
+把这四段分开看，是因为**它们的解法完全不重叠**。只调 `checkpointTimeout` 相当于把体温计调高，哪一段都不治。'''))
 
     write(
         'flinkstate/exactly-once', '深入', ['Flink', 'Exactly-Once', '两阶段提交', '幂等'],
@@ -313,7 +500,44 @@ RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增
             ('恢复时为什么要清理悬挂事务？', '重放可能让旧事务处于未提交状态，若不清理会造成数据悬挂或重复提交。'),
         ],
         ('先明确一致性范围，再选择实现路径',
-         '这是所有端到端一致性讨论的前提，也是面试中最容易被追问的点。'))
+         '''
+同一个作业，三个 Sink，能做到的一致性完全不同：
+
+| Sink | 有没有事务 | 能不能幂等 | 实际能做到 |
+| --- | --- | --- | --- |
+| Kafka | 有，事务 + 两阶段提交 | — | **端到端 Exactly-Once** |
+| MySQL 结果表 | 有，但不跨 Checkpoint | 有，按主键 upsert | **Exactly-Once（靠幂等）** |
+| 第三方 HTTP 接口 | 无 | 无，接口不接受幂等键 | 只能 At-Least-Once |
+
+第三行是真实场景里最常见的：**不是方案选错了，是下游根本不具备条件**。这时诚实的做法是把「可能重复」写进接口契约、让下游去重，而不是在 Flink 侧假装做到了精确一次。
+
+选了 Kafka 事务之后，还有一组参数必须一起算。假设 `checkpointInterval = 60s`，容忍 3 次连续失败：
+
+```text
+最坏情况下事务要活着：60s × 3 + 恢复时间（约 90s）≈ 270s
+所以 transaction.timeout.ms 必须大于 270s
+```
+
+而 broker 端有个上限 `transaction.max.timeout.ms`，默认就是 15 分钟。Flink 侧配得比它大会被 broker 拒绝；配得比实际恢复时间小，则会在恢复时发现事务已经被 broker abort 掉。**两边都要对一遍，这是最容易漏的一步。**'''),
+        ('事务活多久，决定了你能恢复多慢',
+         '''
+两阶段提交的事务不是瞬时的，它要跨越一整个 Checkpoint 周期：
+
+''' + FIG_TXN_TIMEOUT + '''
+
+事务在 Checkpoint N 开始时打开，一直到 Checkpoint N+1 完成（pre-commit 之后收到 `notifyCheckpointComplete`）才提交。正常情况下这段时间大约就是一个 Checkpoint 间隔。
+
+出故障时就不一样了。作业在事务打开之后挂掉，这个事务会一直悬在 broker 上，直到作业恢复完成才有人去提交或回滚。如果恢复花的时间超过了 `transaction.max.timeout.ms`，broker 会**主动 abort** 这个事务——那批数据就没了，而作业自己并不会报错，它以为自己提交成功了。
+
+所以这条约束要从两头夹：
+
+- 下界：`transaction.timeout.ms` ≥ Checkpoint 间隔 × 可容忍失败次数 + 恢复时间。
+- 上界：`transaction.timeout.ms` ≤ broker 的 `transaction.max.timeout.ms`，默认 15 分钟。
+
+如果算出来下界大于上界，说明架构上就不成立，得往回改：缩短 Checkpoint 间隔、减小状态让恢复更快，或者干脆放弃两阶段提交改走幂等写入。
+
+> [!TIP] 恢复时的悬挂事务
+> Flink 的 Kafka Sink 靠 `transactionalIdPrefix` 识别自己的事务。改了这个前缀再启动，旧作业留下的未提交事务就没人认领，会一直悬着直到 broker 超时。换前缀之前要先确认旧事务已经结清。'''))
 
     write(
         'flinkstate/savepoint', '进阶', ['Flink', 'Savepoint', '恢复', '状态兼容'],
@@ -378,7 +602,51 @@ RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增
             ('为什么要做故障恢复演练？', '验证恢复流程可用、数据一致并测量恢复耗时，避免真实故障时才发现能力不足。'),
         ],
         ('变更前做快照，算子上设 UID，恢复要演练',
-         '这三条是生产级 Flink 作业可维护性的基本要求。'))
+         '''
+一次标准的升级，三条命令：
+
+```text
+# 1. 停之前先存一份
+flink savepoint JOB_ID s3://bucket/savepoints
+
+# 2. 停止作业
+flink cancel JOB_ID
+
+# 3. 用新包从 savepoint 起
+flink run -s s3://bucket/savepoints/savepoint-xxx new-job.jar
+```
+
+更推荐的是把前两步合成一条：
+
+```text
+flink stop --savepointPath s3://bucket/savepoints JOB_ID
+```
+
+区别在于 `stop-with-savepoint` 会先让 Source 停止读取、把在途数据排空、再做快照，得到的是一个**干净的边界**；而 `savepoint` 加 `cancel` 之间有个窗口，这段时间的数据要靠 Checkpoint 语义去兜。
+
+第三步最容易出事。如果新包在 map 和 reduce 之间插了一个 filter，而这些算子都没设 `uid()`，Flink 自动生成的算子 ID 会因为拓扑变化而改变，恢复时匹配不上旧状态。这时有两种结局：
+
+- 不加 `--allowNonRestoredState`：作业**起不来**，报状态无法映射。这其实是好结局，它拦住了你。
+- 加了 `--allowNonRestoredState`：作业**起来了**，但 reduce 的状态是空的，所有累计值从零开始。线上表现是指标突然掉到 0，而日志里只有一行 WARN。'''),
+        ('没设 uid 的那天，状态去哪了',
+         '''
+Flink 恢复状态时，是按**算子 ID** 把 savepoint 里的状态匹配回新作业的算子的：
+
+''' + FIG_UID_MATCH + '''
+
+这个 ID 的来源只有两种：
+
+1. 你显式写了 `uid("order-reduce")`，ID 就是它，和拓扑无关。
+2. 你没写，Flink 根据算子在作业图里的位置和上下游关系生成一个 hash。
+
+第二种的问题在于「位置」会变。插入一个算子、改变链路、甚至调换两个 `map` 的顺序，都会让后面算子的自动 hash 改掉。状态还好端端地躺在 savepoint 里，只是没人认领了。
+
+所以生产作业的规矩很简单：**所有有状态的算子都显式设 `uid()`，并且一旦设了就不要改**。uid 是状态的身份证，改 uid 等于换个人去取行李。
+
+还有两件容易一起漏掉的事：
+
+- **状态的数据结构也要兼容。** uid 对上了，但 `ValueState` 里的类型换了、字段类型变了，恢复一样会失败。用 Avro 或 POJO 这类支持 schema 演进的类型，比退化成 Kryo 稳得多。
+- **演练要在升级之前做，不是出事之后。** 定期拿生产 savepoint 在预发环境起一次作业，是唯一能提前发现这些问题的办法。真到了要回滚的那一刻才第一次试，基本来不及。'''))
 
 if __name__ == '__main__':
     gen()

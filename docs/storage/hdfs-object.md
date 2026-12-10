@@ -85,7 +85,25 @@ rename 的差距不是一个常数，而是一个量级：HDFS 只改 NameNode �
 
 ## 例子：存储底座决定了表格式与提交协议的设计
 
-理解对象存储的弱点，才能理解湖表格式存在的意义。
+一个 Spark 作业输出 10000 个 128 MB 的文件，走经典的提交协议：先写临时目录，全部成功后 rename 到正式目录。
+
+在 HDFS 上，rename 是 NameNode 上的一次元数据操作：
+
+```text
+10000 次 rename × 约 1 ms ≈ 10 秒，而且目录级 rename 是原子的
+```
+
+在对象存储上根本没有 rename 这个操作，SDK 的 rename 实际是 COPY 加 DELETE：
+
+```text
+单文件 COPY = 128 MB ÷ 100 MB/s ≈ 1.3 s
+10000 个文件，并发 64：10000 × 1.3 / 64 ≈ 203 s
+```
+
+同样的作业，提交阶段从 10 秒变成 3 分多钟，而且**不是原子的**——中途失败会留下一半在正式目录、一半在临时目录，下游读到的是半成品。
+
+> [!NOTE] 一个常被说错的点
+> S3 从 2020 年底起已经是强读后写一致性，「LIST 看不到刚写的文件」这个老问题不存在了。对象存储今天的痛点不是一致性，而是**没有原子的目录 rename**——很多老文章还停在前一个问题上。
 
 ## 深化：HDFS 强一致，对象存储低成本高扩展，表格式层弥合差异
 
@@ -95,6 +113,49 @@ rename 的差距不是一个常数，而是一个量级：HDFS 只改 NameNode �
 
 > [!TIP] 对象存储不是文件系统
 > 它没有真正的目录与原子 rename，套用 POSIX 语义会踩坑。
+
+## 进阶：提交协议是怎么绕开 rename 的
+
+既然 rename 这么贵，三类方案分别从不同角度绕开它：
+
+<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：三种提交协议绕开对象存储 rename 的方式对比">
+<text class="th" x="380" y="28" text-anchor="middle">三种提交协议，绕开 rename 的三种办法</text>
+<rect class="bg" x="20" y="52" width="232" height="170" rx="10"/>
+<text class="th" x="136" y="76" text-anchor="middle">临时目录加 rename</text>
+<text class="ts" x="136" y="104" text-anchor="middle">先写临时目录</text>
+<text class="ts" x="136" y="126" text-anchor="middle">全部成功后 rename</text>
+<text class="ts" x="136" y="148" text-anchor="middle">对象存储上退化为 COPY</text>
+<text class="ts" x="136" y="170" text-anchor="middle">一万个文件约 200 秒</text>
+<text class="ta" x="136" y="196" text-anchor="middle">而且不是原子的</text>
+<rect class="bg" x="264" y="52" width="232" height="170" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">magic committer</text>
+<text class="ts" x="380" y="104" text-anchor="middle">直接写目标路径</text>
+<text class="ts" x="380" y="126" text-anchor="middle">用 multipart 分片上传</text>
+<text class="ts" x="380" y="148" text-anchor="middle">成功后才统一 complete</text>
+<text class="ts" x="380" y="170" text-anchor="middle">没有 COPY，接近原子</text>
+<text class="ta" x="380" y="196" text-anchor="middle">依赖 S3A 特定实现</text>
+<rect class="bg" x="508" y="52" width="232" height="170" rx="10"/>
+<text class="th" x="624" y="76" text-anchor="middle">表格式提交</text>
+<text class="ts" x="624" y="104" text-anchor="middle">数据文件一次写定</text>
+<text class="ts" x="624" y="126" text-anchor="middle">提交只换元数据指针</text>
+<text class="ts" x="624" y="148" text-anchor="middle">一次 CAS，真原子</text>
+<text class="ts" x="624" y="170" text-anchor="middle">Iceberg / Hudi / Delta</text>
+<text class="ta" x="624" y="196" text-anchor="middle">还顺带拿到快照能力</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">对象存储今天的痛点不是一致性，是没有原子的目录 rename</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">S3 从 2020 年底起已是强读后写一致，老文章里的 LIST 问题不存在了</text>
+</svg>
+<figcaption>图 3：都在回答同一个问题——怎样让一批文件同时可见</figcaption>
+</figure>
+
+**一、优化提交器（magic committer）。** 思路是不写临时目录了，直接按目标路径发起 multipart 分片上传，但**不 complete**；等作业确认成功，再统一 complete 所有分片。数据从头到尾只写一次，没有 COPY。代价是要用 S3A 的特定实现，而且依赖分片的生命周期管理——作业失败遗留的未完成分片要靠桶策略清理，否则会一直计费。
+
+**二、表格式提交（Iceberg / Hudi / Delta）。** 更彻底：数据文件写在哪就留在哪，提交时只做一件事——把元数据指针从旧快照原子地换成新快照。这是一次 CAS，和文件数量完全无关，10000 个文件和 1 个文件的提交耗时一样。
+
+**三、什么都不做，接受它。** 批量作业每天跑一次、提交 3 分钟也无所谓的场景，确实不值得为此引入新组件。
+
+前两条路指向同一句话：**把「让一批文件同时可见」这件事，从文件系统操作变成一次元数据操作**。这才是湖表格式存在的根本理由，而不是「支持 ACID 听起来很厉害」。
 
 ## 常见坑
 

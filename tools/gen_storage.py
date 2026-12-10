@@ -171,6 +171,159 @@ FIG_LAKEHOUSE_LAYERS = '''<figure class="fig">
 <figcaption>图 2：两条链路写同一张表，才叫湖仓；写两套表就还是 Lambda</figcaption>
 </figure>'''
 
+FIG_COMMIT_PROTOCOL = '''<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：三种提交协议绕开对象存储 rename 的方式对比">
+<text class="th" x="380" y="28" text-anchor="middle">三种提交协议，绕开 rename 的三种办法</text>
+<rect class="bg" x="20" y="52" width="232" height="170" rx="10"/>
+<text class="th" x="136" y="76" text-anchor="middle">临时目录加 rename</text>
+<text class="ts" x="136" y="104" text-anchor="middle">先写临时目录</text>
+<text class="ts" x="136" y="126" text-anchor="middle">全部成功后 rename</text>
+<text class="ts" x="136" y="148" text-anchor="middle">对象存储上退化为 COPY</text>
+<text class="ts" x="136" y="170" text-anchor="middle">一万个文件约 200 秒</text>
+<text class="ta" x="136" y="196" text-anchor="middle">而且不是原子的</text>
+<rect class="bg" x="264" y="52" width="232" height="170" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">magic committer</text>
+<text class="ts" x="380" y="104" text-anchor="middle">直接写目标路径</text>
+<text class="ts" x="380" y="126" text-anchor="middle">用 multipart 分片上传</text>
+<text class="ts" x="380" y="148" text-anchor="middle">成功后才统一 complete</text>
+<text class="ts" x="380" y="170" text-anchor="middle">没有 COPY，接近原子</text>
+<text class="ta" x="380" y="196" text-anchor="middle">依赖 S3A 特定实现</text>
+<rect class="bg" x="508" y="52" width="232" height="170" rx="10"/>
+<text class="th" x="624" y="76" text-anchor="middle">表格式提交</text>
+<text class="ts" x="624" y="104" text-anchor="middle">数据文件一次写定</text>
+<text class="ts" x="624" y="126" text-anchor="middle">提交只换元数据指针</text>
+<text class="ts" x="624" y="148" text-anchor="middle">一次 CAS，真原子</text>
+<text class="ts" x="624" y="170" text-anchor="middle">Iceberg / Hudi / Delta</text>
+<text class="ta" x="624" y="196" text-anchor="middle">还顺带拿到快照能力</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">对象存储今天的痛点不是一致性，是没有原子的目录 rename</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">S3 从 2020 年底起已是强读后写一致，老文章里的 LIST 问题不存在了</text>
+</svg>
+<figcaption>图 3：都在回答同一个问题——怎样让一批文件同时可见</figcaption>
+</figure>'''
+
+FIG_RETENTION_MATH = '''<figure class="fig">
+<svg viewBox="0 0 760 272" class="dg" role="img" aria-label="图 3：Kafka 保留期换算成磁盘占用的乘法链">
+<text class="th" x="380" y="28" text-anchor="middle">保留期不是一个配置项，是一张账单</text>
+<rect class="b1" x="40" y="60" width="140" height="44" rx="8"/>
+<text class="ts" x="110" y="76" text-anchor="middle" dominant-baseline="middle">600 MB/s</text>
+<text class="ts" x="110" y="94" text-anchor="middle" dominant-baseline="middle">峰值写入</text>
+<text class="ts" x="195" y="82" text-anchor="middle" dominant-baseline="middle">×</text>
+<rect class="b2" x="210" y="60" width="140" height="44" rx="8"/>
+<text class="ts" x="280" y="76" text-anchor="middle" dominant-baseline="middle">86400 s</text>
+<text class="ts" x="280" y="94" text-anchor="middle" dominant-baseline="middle">一天的秒数</text>
+<text class="ts" x="365" y="82" text-anchor="middle" dominant-baseline="middle">×</text>
+<rect class="b3" x="380" y="60" width="120" height="44" rx="8"/>
+<text class="ts" x="440" y="76" text-anchor="middle" dominant-baseline="middle">7</text>
+<text class="ts" x="440" y="94" text-anchor="middle" dominant-baseline="middle">保留天数</text>
+<text class="ts" x="515" y="82" text-anchor="middle" dominant-baseline="middle">×</text>
+<rect class="b4" x="530" y="60" width="120" height="44" rx="8"/>
+<text class="ts" x="590" y="76" text-anchor="middle" dominant-baseline="middle">3</text>
+<text class="ts" x="590" y="94" text-anchor="middle" dominant-baseline="middle">副本数</text>
+<line class="la" x1="345" y1="108" x2="378" y2="128" marker-end="url(#arr-a)"/>
+<rect class="b5" x="250" y="132" width="260" height="46" rx="9"/>
+<text class="th" x="380" y="150" text-anchor="middle">约 1.09 PB</text>
+<text class="ts" x="380" y="168" text-anchor="middle" dominant-baseline="middle">实际要买的磁盘</text>
+<text class="ta" x="380" y="200" text-anchor="middle">压到 3 天：466 TB；再开压缩：约 160 TB</text>
+<rect class="bg" x="40" y="216" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="234" text-anchor="middle" dominant-baseline="middle">能重放多久，和要买多少块盘，是同一个决定</text>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">先问业务真的需要几天，再去配 retention.ms</text>
+</svg>
+<figcaption>图 3：把保留期换算成账单，讨论就从「配多少」变成「真要几天」</figcaption>
+</figure>'''
+
+FIG_FILE_SIZE = '''<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：同样 1 TB 数据切成不同文件大小对查询的影响">
+<text class="th" x="380" y="28" text-anchor="middle">同样 1 TB 数据，切成多大的文件</text>
+<rect class="bg" x="27" y="52" width="226" height="168" rx="10"/>
+<text class="th" x="140" y="76" text-anchor="middle">每个 2 MB</text>
+<text class="ts" x="140" y="104" text-anchor="middle">文件数 50 万</text>
+<text class="ts" x="140" y="126" text-anchor="middle">要 open 50 万次</text>
+<text class="ts" x="140" y="148" text-anchor="middle">元数据开销压垮查询</text>
+<text class="ts" x="140" y="170" text-anchor="middle">调度任务数也爆炸</text>
+<text class="ta" x="140" y="196" text-anchor="middle">太碎</text>
+<rect class="bg" x="267" y="52" width="226" height="168" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">每个 256 MB</text>
+<text class="ts" x="380" y="104" text-anchor="middle">文件数 4000</text>
+<text class="ts" x="380" y="126" text-anchor="middle">扫描开销可以忽略</text>
+<text class="ts" x="380" y="148" text-anchor="middle">row group 裁剪有效</text>
+<text class="ts" x="380" y="170" text-anchor="middle">并行度够用</text>
+<text class="ta" x="380" y="196" text-anchor="middle">甜点区</text>
+<rect class="bg" x="507" y="52" width="226" height="168" rx="10"/>
+<text class="th" x="620" y="76" text-anchor="middle">每个 4 GB</text>
+<text class="ts" x="620" y="104" text-anchor="middle">文件数 250</text>
+<text class="ts" x="620" y="126" text-anchor="middle">并行度上限只有 250</text>
+<text class="ts" x="620" y="148" text-anchor="middle">裁剪粒度太粗</text>
+<text class="ts" x="620" y="170" text-anchor="middle">单个任务要读很久</text>
+<text class="ta" x="620" y="196" text-anchor="middle">太大</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">128 MB 到 512 MB 是经验区间，和块大小、分片建议都对得上</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">流式写入天然产生小文件，所以湖表必须配周期性 compaction</text>
+</svg>
+<figcaption>图 3：文件切多大，是查询性能里最被低估的一个数</figcaption>
+</figure>'''
+
+FIG_ICEBERG_CAS = '''<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：两个写者在快照指针上的乐观并发与重试">
+<text class="th" x="380" y="28" text-anchor="middle">提交是一次 CAS：谁先换掉指针，谁就赢</text>
+<rect class="b1" x="30" y="62" width="200" height="34" rx="8"/>
+<text class="ts" x="130" y="79" text-anchor="middle" dominant-baseline="middle">作业 A 读到 snapshot 7</text>
+<rect class="b3" x="30" y="108" width="200" height="34" rx="8"/>
+<text class="ts" x="130" y="125" text-anchor="middle" dominant-baseline="middle">作业 B 读到 snapshot 7</text>
+<line class="la" x1="230" y1="79" x2="286" y2="92" marker-end="url(#arr-a)"/>
+<line class="la" x1="230" y1="125" x2="286" y2="114" marker-end="url(#arr-a)"/>
+<rect class="b5" x="290" y="70" width="180" height="64" rx="9"/>
+<text class="ts" x="380" y="92" text-anchor="middle" dominant-baseline="middle">CAS：期望还是 7</text>
+<text class="ts" x="380" y="114" text-anchor="middle" dominant-baseline="middle">成功则写成 8</text>
+<line class="l" x1="470" y1="92" x2="516" y2="79" marker-end="url(#arr)"/>
+<line class="l" x1="470" y1="114" x2="516" y2="125" marker-end="url(#arr)"/>
+<rect class="b2" x="520" y="62" width="210" height="34" rx="8"/>
+<text class="ts" x="625" y="79" text-anchor="middle" dominant-baseline="middle">A 成功，snapshot = 8</text>
+<rect class="b4" x="520" y="108" width="210" height="34" rx="8"/>
+<text class="ts" x="625" y="125" text-anchor="middle" dominant-baseline="middle">B 失败，期望值已变</text>
+<line class="la" x1="625" y1="142" x2="560" y2="150" marker-end="url(#arr-a)"/>
+<rect class="bg" x="290" y="152" width="380" height="46" rx="9"/>
+<text class="ts" x="480" y="170" text-anchor="middle" dominant-baseline="middle">B 重读 snapshot 8，重算冲突，再提交</text>
+<text class="ts" x="480" y="190" text-anchor="middle" dominant-baseline="middle">默认最多重试 4 次，撑不住就直接报错</text>
+<text class="ta" x="380" y="222" text-anchor="middle">提交耗时 × 并发写者数 大于提交间隔，就开始雪崩</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">10 个作业各自每分钟提交一次，就是每分钟 10 次 CAS</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">降冲突要减少写者或拉长间隔，而不是加大重试次数</text>
+</svg>
+<figcaption>图 3：单写者时毫无存在感的机制，多写者时会互相顶掉</figcaption>
+</figure>'''
+
+FIG_COMPACTION = '''<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 3：流式入湖产生的小文件与周期性合并的效果">
+<text class="th" x="380" y="28" text-anchor="middle">小文件是按分钟长出来的，要按小时收</text>
+<text class="ts" x="24" y="78" dominant-baseline="middle">写入</text>
+<rect class="b1" x="90" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="108" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="126" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="144" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="162" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="180" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="198" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="216" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="234" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="252" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="270" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="288" y="66" width="14" height="24" rx="3"/>
+<text class="ta" x="440" y="78" text-anchor="middle">每分钟 12 个文件，每天 17280 个</text>
+<line class="la" x1="200" y1="96" x2="200" y2="124" marker-end="url(#arr-a)"/>
+<text class="ts" x="280" y="112" dominant-baseline="middle">每小时 compaction 一次</text>
+<rect class="b3" x="90" y="128" width="100" height="24" rx="4"/>
+<rect class="b3" x="200" y="128" width="100" height="24" rx="4"/>
+<text class="ta" x="440" y="140" text-anchor="middle">合成 256 MB，每天约 94 个</text>
+<text class="ta" x="380" y="180" text-anchor="middle">要 open 的文件数从 17280 降到 94</text>
+<rect class="bg" x="40" y="196" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">提交间隔越短，延迟越低，小文件越多，这是同一个旋钮</text>
+<text class="ts" x="380" y="234" text-anchor="middle" dominant-baseline="middle">compaction 不是可选项，是流式入湖必须一起上线的配套</text>
+</svg>
+<figcaption>图 3：每天多一万七千个碎片，一个月后查询就开始喘</figcaption>
+</figure>'''
+
+
 def gen():
     write(
         'storage/hdfs-object', '进阶', ['HDFS', '对象存储', 'S3', '存储底座'],
@@ -227,7 +380,39 @@ rename 的差距不是一个常数，而是一个量级：HDFS 只改 NameNode �
             ('什么时候仍选 HDFS？', '自建机房、要求强一致与低延迟随机读写、已有成熟 HDFS 集群时。'),
         ],
         ('存储底座决定了表格式与提交协议的设计',
-         '理解对象存储的弱点，才能理解湖表格式存在的意义。'))
+         '''
+一个 Spark 作业输出 10000 个 128 MB 的文件，走经典的提交协议：先写临时目录，全部成功后 rename 到正式目录。
+
+在 HDFS 上，rename 是 NameNode 上的一次元数据操作：
+
+```text
+10000 次 rename × 约 1 ms ≈ 10 秒，而且目录级 rename 是原子的
+```
+
+在对象存储上根本没有 rename 这个操作，SDK 的 rename 实际是 COPY 加 DELETE：
+
+```text
+单文件 COPY = 128 MB ÷ 100 MB/s ≈ 1.3 s
+10000 个文件，并发 64：10000 × 1.3 / 64 ≈ 203 s
+```
+
+同样的作业，提交阶段从 10 秒变成 3 分多钟，而且**不是原子的**——中途失败会留下一半在正式目录、一半在临时目录，下游读到的是半成品。
+
+> [!NOTE] 一个常被说错的点
+> S3 从 2020 年底起已经是强读后写一致性，「LIST 看不到刚写的文件」这个老问题不存在了。对象存储今天的痛点不是一致性，而是**没有原子的目录 rename**——很多老文章还停在前一个问题上。'''),
+        ('提交协议是怎么绕开 rename 的',
+         '''
+既然 rename 这么贵，三类方案分别从不同角度绕开它：
+
+''' + FIG_COMMIT_PROTOCOL + '''
+
+**一、优化提交器（magic committer）。** 思路是不写临时目录了，直接按目标路径发起 multipart 分片上传，但**不 complete**；等作业确认成功，再统一 complete 所有分片。数据从头到尾只写一次，没有 COPY。代价是要用 S3A 的特定实现，而且依赖分片的生命周期管理——作业失败遗留的未完成分片要靠桶策略清理，否则会一直计费。
+
+**二、表格式提交（Iceberg / Hudi / Delta）。** 更彻底：数据文件写在哪就留在哪，提交时只做一件事——把元数据指针从旧快照原子地换成新快照。这是一次 CAS，和文件数量完全无关，10000 个文件和 1 个文件的提交耗时一样。
+
+**三、什么都不做，接受它。** 批量作业每天跑一次、提交 3 分钟也无所谓的场景，确实不值得为此引入新组件。
+
+前两条路指向同一句话：**把「让一批文件同时可见」这件事，从文件系统操作变成一次元数据操作**。这才是湖表格式存在的根本理由，而不是「支持 ACID 听起来很厉害」。'''))
 
     write(
         'storage/kafka', '进阶', ['Kafka', '日志', '分区', '消费语义'],
@@ -284,7 +469,50 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
             ('retention.ms 与 Kappa 架构有什么关系？', '它决定消息可回放的历史窗口；要让流处理重算历史，分区必须保留足够长的时间。'),
         ],
         ('分区定并发，位点定语义，保留期定回放能力',
-         '这三点构成 Kafka 在大数据栈中的核心设计约束。'))
+         '''
+分区数不是拍脑袋定的，它被两头夹住。目标：峰值 60 万条/秒，单条约 1 KB。
+
+**写入侧的下限**——单分区写入吞吐保守按 20 MB/s 估：
+
+```text
+总吞吐  = 60 万 × 1 KB ≈ 600 MB/s
+分区数 ≥ 600 / 20 = 30
+```
+
+**消费侧的下限**——Flink 单并行度能处理 5 万条/秒，而消费并行度不能超过分区数：
+
+```text
+需要并行度 = 60 万 / 5 万 = 12
+分区数    ≥ 12
+```
+
+取两者中的大者 30，再留出增长余量，定 48。
+
+为什么非要留余量？因为**分区只能增不能减**，而且增加分区会改变 key 的哈希归属：原来落在分区 3 的 userId，扩容后可能落到分区 9，分区内有序的保证就此断掉。对按 key 有序的场景，扩分区等于一次破坏性变更——不如一开始就多配一点。
+
+最后是另外两个旋钮：`auto.offset.reset` 决定没有位点时从哪开始（`earliest` 还是 `latest`，选错一次就是重算全量或丢一段），`retention.ms` 决定能回放多久。'''),
+        ('保留期不是一个配置项，是一张账单',
+         '''
+接着上面的 600 MB/s 往下算：
+
+''' + FIG_RETENTION_MATH + '''
+
+```text
+一天   = 600 MB/s × 86400 s ≈ 51.8 TB
+7 天   = 51.8 TB × 7        ≈ 363 TB
+3 副本 = 363 TB × 3         ≈ 1.09 PB
+```
+
+1 PB 的集群，只为了「万一要重放 7 天」。这个数字一摆出来，讨论就从「保留期配多少」变成了「业务真的需要回放几天」——通常答案是 1 到 3 天，因为更久以前的数据本来就该从湖表里重放，而不是从消息队列。
+
+能压的地方有三个，效果依次递减：
+
+- **缩短保留期**：7 天压到 3 天，直接省一半多，约 466 TB。
+- **开压缩**：`compression.type=lz4` 在日志类数据上常有 3 倍左右的压缩比。生产者侧压缩、broker 不解压，CPU 代价很小。
+- **分层存储**：较新的版本支持把老日志段放到对象存储，本地盘只留热数据。
+
+> [!TIP] 保留期和回放窗口是同一个数字
+> 「存几天」这个决定同时定下了磁盘预算和架构的回放能力上限。改它之前先确认：Kappa 的重放依赖它，CDC 作业的恢复依赖它，故障后追积压的余地也依赖它。'''))
 
     write(
         'storage/columnar', '进阶', ['Parquet', 'ORC', '列式存储', '谓词下推'],
@@ -340,7 +568,39 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
             ('分区设计的关键原则是什么？', '按高价值过滤字段（如日期）分区，避免分区过细导致目录爆炸或过粗导致扫描量大。'),
         ],
         ('列裁剪看布局，下推看统计，性能看文件大小',
-         '这三点决定列式存储能否真正发挥作用。'))
+         '''
+一张 200 列、10 亿行的事实表，列式存储后约 1 TB。典型查询：
+
+```sql
+SELECT user_id, amount, city
+FROM orders
+WHERE dt = '2024-06-01'
+```
+
+三层削减，每一层砍掉一个数量级：
+
+| 阶段 | 读取量 | 靠什么 |
+| --- | --- | --- |
+| 行式存储 | 1 TB | 必须整行读出来，再丢掉 197 列 |
+| 列裁剪 | 约 15 GB | 只读 3 列，3/200 ≈ 1.5% |
+| 谓词下推 | 约 1.5 GB | row group 的 min/max 统计把 90% 的块整块跳过 |
+
+从 1 TB 到 1.5 GB，差了近 700 倍，而 SQL 一个字没改。
+
+但第三层有个前提很容易被忽略：**统计信息能不能用，取决于数据有没有按过滤列聚集**。如果 `dt` 在文件里是随机分布的，每个 row group 的 min/max 都横跨整个日期范围，下推就一个块都跳不掉。所以写入时按 `dt` 分区或排序，和建索引是一个性质的事——**它不是查询优化，是写入时就要做的决定**。'''),
+        ('文件切多大，是查询性能里最被低估的一个数',
+         '''
+同样 1 TB 数据，切成不同大小，差别不在存储，在查询：
+
+''' + FIG_FILE_SIZE + '''
+
+**2 MB 一个，50 万个文件。** 每读一个 Parquet 文件至少要：open、读 footer（几 KB 的元数据）、解析 schema 和统计。在对象存储上一次 open 的往返就是几十毫秒，50 万次即使并发 100 也要分钟级，而真正读数据可能只要几秒。更糟的是调度：引擎要为这些文件生成几十万个 task，光调度开销就压垮了作业。
+
+**4 GB 一个，250 个文件。** 另一个极端。并行度被文件数卡死在 250，加再多机器也没用；row group 的裁剪虽然还在，但一个任务要串行读完 4 GB，长尾很明显。
+
+**256 MB 一个，4000 个文件。** 元数据开销可以忽略，并行度够用，和 HDFS block 大小、对象存储的分片建议也都对得上。经验区间是 128 MB 到 512 MB。
+
+流式写入天然产生小文件：每次 checkpoint 提交一批，间隔越短文件越碎。所以**凡是有流式写入的湖表，compaction 就不是可选项**，而是和写入作业一起上线的配套设施。'''))
 
     write(
         'storage/lakehouse', '深入', ['Iceberg', 'Hudi', 'Delta Lake', 'ACID'],
@@ -394,7 +654,46 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
             ('为什么湖表格式能规避对象存储 rename 问题？', '它通过原子切换元数据快照来提交变更，而不是对目录做 rename。'),
         ],
         ('先理解元数据层，再比较三者强项',
-         '这能避免陷入 API 细节，抓住湖仓一体的本质。'))
+         '''
+Iceberg 的一次提交，元数据是一条链：
+
+```text
+catalog 里的指针
+  └─ metadata.json     表的当前状态，含快照列表
+       └─ manifest list  这个快照包含哪些 manifest
+            └─ manifest    各自管哪些数据文件，附带列统计
+                 └─ data files  真正的 Parquet
+```
+
+读的时候自顶向下走，每一层都能剪枝：manifest list 按分区范围剪，manifest 按列统计剪，真正打开的数据文件可能只占总数的百分之几。
+
+写的时候反过来：先把数据文件写好（这一步可以很慢，不影响任何读者），然后生成新的 manifest 和 manifest list，最后**把 catalog 里的指针从旧 metadata.json 原子地换成新的**。整个提交的原子性，就落在最后这一次指针替换上。
+
+这条链同时解释了三件事：为什么提交耗时和文件数无关（只换指针），为什么能时间旅行（旧快照的 manifest 还在），以及为什么会有「孤儿文件」（提交失败时数据文件已经写出去了，但没人引用）——所以 Iceberg 要配 `remove_orphan_files` 定期清理。'''),
+        ('乐观并发：写的人一多，就开始互相顶掉',
+         '''
+那次「原子地换指针」是一个 compare-and-swap：
+
+''' + FIG_ICEBERG_CAS + '''
+
+作业读到当前快照是 7，算完之后尝试把指针从 7 换成 8。如果这期间别人已经换成了 8，CAS 失败，它必须重读、重新生成元数据、再试一次。
+
+单写者的时候这套机制毫无存在感。多写者就不一样了，把数字代进去：
+
+```text
+10 个 Flink 作业写同一张表
+每个作业每 1 分钟 commit 一次
+→ 每分钟 10 次提交，平均间隔 6 秒
+```
+
+只要一次 commit 的耗时明显小于 6 秒，大家错峰就过去了。但 commit 耗时会随表的 manifest 数量增长——表越大、小文件越多，读写元数据越慢。等它涨到 6 秒以上，冲突就开始常态化：重试本身又占用时间，进一步推高耗时，形成正反馈。默认重试次数只有 4，撑不住就直接报错。
+
+解法的方向是**减少写者或拉长间隔**，不是加大重试次数：
+
+- 区分操作类型：纯追加的提交冲突后重试通常能很快合并通过，真正难受的是 overwrite、delete 这类要做校验的提交——把它们错开排期，别和流式写入挤在一起。
+- 多个作业写同一张表时，让它们各自写不重叠的分区，减少校验范围。
+- 把 commit 间隔从 1 分钟拉到 5 分钟，用延迟换提交频率。
+- 定期 compaction 和过期快照，控制 manifest 数量，让单次 commit 一直很快。'''))
 
     write(
         'storage/lakehouse-arch', '进阶', ['湖仓一体', '数据治理', '元数据', '架构'],
@@ -454,7 +753,50 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
             ('湖仓分层为什么是逻辑分层？', '各层通过元数据与表组织区分，物理上共享统一存储，避免数据搬迁与重复。'),
         ],
         ('先建统一存储与治理，再谈实时离线融合',
-         '这是湖仓落地的正确顺序，反过来容易造出更复杂的新 Lambda。'))
+         '''
+湖仓分层落在 Iceberg 上，四层各自是什么样：
+
+| 层 | 内容 | 写入方式 | 刷新频率 | 谁读 |
+| --- | --- | --- | --- | --- |
+| ODS | 贴源明细，不做加工 | Flink CDC 入湖，upsert | 分钟级 | 下游计算，不对业务开放 |
+| DWD | 清洗、打平、补维度 | Flink 流式 + Spark 回补 | 分钟级 | 分析师、下游作业 |
+| DWS | 轻度汇总，按主题组织 | Spark 批或 Flink 窗口 | 小时级 | BI、报表 |
+| ADS | 面向应用的结果表 | 批或流，视场景 | 分钟到小时 | 应用、大屏 |
+
+顺序很重要：**先把 ODS 和 DWD 建在同一套存储和同一套治理上，再谈实时离线融合**。
+
+反过来做是什么样子？为了快速出成果，先搭一条 Flink 实时链路直通 ADS，离线那条还留在 Hive 上。两条链路各有各的表、各有各的口径、各有各的权限。半年后想统一，才发现两边的 DWD 根本对不上——于是造出了一个比 Lambda 更复杂的新 Lambda，只是中间换成了湖表。
+
+判断有没有走偏，有个很简单的问题：**同一个指标，实时和离线读的是不是同一张 DWD 表？** 答案是「不是」的话，融合就还没发生。'''),
+        ('流式入湖的小文件，是按分钟长出来的',
+         '''
+实时链路和湖表的第一个摩擦点就是文件粒度：
+
+''' + FIG_COMPACTION + '''
+
+Flink 每次 checkpoint 提交一批数据文件。并行度 12、checkpoint 间隔 1 分钟：
+
+```text
+每分钟 12 个文件 × 60 × 24 = 17280 个文件/天
+日流量 24 GB  →  平均每个文件约 1.4 MB
+```
+
+这些文件单看都没问题，加起来就是一张「每天多一万七千个碎片」的表。一个月后查询要 open 五十多万个文件，而数据总共才 700 GB。
+
+compaction 按小时跑，把每小时的 720 个碎片合成 256 MB 的文件：
+
+```text
+24 GB / 256 MB ≈ 94 个文件/天
+```
+
+从 17280 降到 94，查询侧的元数据开销基本消失。
+
+配套还有两件事常被漏掉：
+
+- **过期快照（expire_snapshots）**：compaction 之后旧文件还被老快照引用着，不过期就一个字节都删不掉，存储只增不减。
+- **清理孤儿文件（remove_orphan_files）**：失败的提交会留下没人引用的数据文件，它们不在任何快照里，只能靠这个命令扫出来。
+
+这三件事——合并、过期、清理——是湖表的日常运维，和「建表」这种一次性动作不同。**没有人跑它们，湖仓半年后就会变成一个又慢又贵的沼泽。**'''))
 
 if __name__ == '__main__':
     gen()
