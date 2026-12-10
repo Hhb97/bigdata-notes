@@ -50,7 +50,52 @@ summary: Checkpoint 与 Barrier 快照机制：对齐、非对齐、增量与失
 | --- | --- | --- | --- |
 | 对齐 Exactly-Once | 等多输入 Barrier 全部到达 | 状态小、语义强 | 反压时对齐时间长 |
 | 非对齐 Exactly-Once | 缓存先到通道的数据，不等齐 | 反压下更快完成 | 状态包含缓存数据，体积大 |
-| At-Least-Once | 不等齐，可能重复处理 | 最快 | 可能重复，不能保证精确一次
+| At-Least-Once | 不等齐，可能重复处理 | 最快 | 可能重复，不能保证精确一次 |
+
+<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 2：对齐与非对齐 Checkpoint 在多输入通道下的差别">
+<text class="th" x="380" y="30" text-anchor="middle">Barrier 对齐：先到的通道要等</text>
+<text class="ts" x="40" y="105" dominant-baseline="middle">对齐</text>
+<rect class="b1" x="90" y="76" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="90" text-anchor="middle" dominant-baseline="middle">输入1 Barrier 到</text>
+<rect class="b4" x="90" y="110" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="124" text-anchor="middle" dominant-baseline="middle">输入2 还没到</text>
+<line class="la" x1="220" y1="90" x2="270" y2="96" marker-end="url(#arr-a)"/>
+<line class="la" x1="220" y1="124" x2="270" y2="110" marker-end="url(#arr-a)"/>
+<rect class="b2" x="270" y="83" width="140" height="38" rx="7"/>
+<text class="ts" x="340" y="102" text-anchor="middle" dominant-baseline="middle">阻塞输入1，等齐</text>
+<line class="la" x1="410" y1="102" x2="450" y2="102" marker-end="url(#arr-a)"/>
+<rect class="b3" x="450" y="83" width="130" height="38" rx="7"/>
+<text class="ts" x="515" y="102" text-anchor="middle" dominant-baseline="middle">快照</text>
+<text class="ta" x="600" y="95" dominant-baseline="middle">状态小</text>
+<text class="ts" x="600" y="113" dominant-baseline="middle">反压时等很久</text>
+<text class="ts" x="40" y="175" dominant-baseline="middle">非对齐</text>
+<rect class="b1" x="90" y="146" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="160" text-anchor="middle" dominant-baseline="middle">输入1 Barrier 到</text>
+<rect class="b4" x="90" y="180" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="194" text-anchor="middle" dominant-baseline="middle">输入2 还没到</text>
+<line class="la" x1="220" y1="160" x2="270" y2="166" marker-end="url(#arr-a)"/>
+<line class="la" x1="220" y1="194" x2="270" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b5" x="270" y="153" width="140" height="38" rx="7"/>
+<text class="ts" x="340" y="172" text-anchor="middle" dominant-baseline="middle">缓存在途数据</text>
+<line class="la" x1="410" y1="172" x2="450" y2="172" marker-end="url(#arr-a)"/>
+<rect class="b3" x="450" y="153" width="130" height="38" rx="7"/>
+<text class="ts" x="515" y="172" text-anchor="middle" dominant-baseline="middle">立刻快照</text>
+<text class="ta" x="600" y="165" dominant-baseline="middle">反压下更快</text>
+<text class="ts" x="600" y="183" dominant-baseline="middle">状态含缓存，更大</text>
+<rect class="bg" x="40" y="216" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">对齐让快照只含「算子状态」；非对齐把「在途数据」也存进快照</text>
+<text class="ts" x="380" y="250" text-anchor="middle" dominant-baseline="middle">所以反压严重时开非对齐能让 Checkpoint 成功，代价是快照变大、恢复变慢</text>
+</svg>
+<figcaption>图 2：非对齐不是"更好"，是用快照体积换完成率</figcaption>
+</figure>
+
+对齐的代价出现在**反压**时：某个输入通道变慢，Barrier 迟迟不到，先到的通道就一直被阻塞，Checkpoint 时间被拉长甚至超时失败。
+
+非对齐的做法是不等了——把「已经越过 Barrier 但还没处理」的在途数据一并存进快照。快照因此变大、恢复变慢，但能在反压下顺利完成。
+
+> [!TIP] 什么时候开非对齐
+> 反压导致 Checkpoint 频繁超时，且已经确认瓶颈短期内解决不了时再开。它治的是「快照做不完」，不治反压本身。
 
 ## 三、关键参数与失败处理
 

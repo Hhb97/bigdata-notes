@@ -2,6 +2,146 @@
 """Flink 核心机制：架构、DataStream、时间语义与窗口，共 4 篇。"""
 from pagegen import write, fig
 
+# 页内第二张图：手写 SVG（pagegen.fig 只支持单行方块流程图）。
+# 注意 <figure> 内部不能有空行，check.py 会校验。
+FIG_GRAPH_LAYERS = '''<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 2：StreamGraph 到物理执行图的四层演化">
+<text class="th" x="380" y="30" text-anchor="middle">四层图：代码怎么变成分布式任务</text>
+<text class="ts" x="40" y="71" dominant-baseline="middle">StreamGraph</text>
+<rect class="b1" x="150" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="205" y="71" text-anchor="middle" dominant-baseline="middle">Source</text>
+<line class="l" x1="260" y1="71" x2="275" y2="71" marker-end="url(#arr)"/>
+<rect class="b1" x="275" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="330" y="71" text-anchor="middle" dominant-baseline="middle">map</text>
+<line class="l" x1="385" y1="71" x2="400" y2="71" marker-end="url(#arr)"/>
+<rect class="b1" x="400" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="455" y="71" text-anchor="middle" dominant-baseline="middle">keyBy</text>
+<line class="l" x1="510" y1="71" x2="525" y2="71" marker-end="url(#arr)"/>
+<rect class="b1" x="525" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="580" y="71" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ta" x="650" y="71" dominant-baseline="middle">原始 DAG</text>
+<text class="ts" x="40" y="121" dominant-baseline="middle">JobGraph</text>
+<rect class="b2" x="150" y="106" width="235" height="30" rx="7"/>
+<text class="ts" x="267" y="121" text-anchor="middle" dominant-baseline="middle">Source → map（算子链合并）</text>
+<line class="l" x1="385" y1="121" x2="400" y2="121" marker-end="url(#arr)"/>
+<rect class="b2" x="400" y="106" width="110" height="30" rx="7"/>
+<text class="ts" x="455" y="121" text-anchor="middle" dominant-baseline="middle">keyBy</text>
+<line class="l" x1="510" y1="121" x2="525" y2="121" marker-end="url(#arr)"/>
+<rect class="b2" x="525" y="106" width="110" height="30" rx="7"/>
+<text class="ts" x="580" y="121" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ta" x="650" y="121" dominant-baseline="middle">提交单位</text>
+<text class="ts" x="40" y="171" dominant-baseline="middle">ExecutionGraph</text>
+<rect class="b3" x="150" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="205" y="171" text-anchor="middle" dominant-baseline="middle">链-1</text>
+<rect class="b3" x="275" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="330" y="171" text-anchor="middle" dominant-baseline="middle">链-2</text>
+<rect class="b3" x="400" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="455" y="171" text-anchor="middle" dominant-baseline="middle">keyBy-1</text>
+<rect class="b3" x="525" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="580" y="171" text-anchor="middle" dominant-baseline="middle">keyBy-2</text>
+<text class="ta" x="650" y="171" dominant-baseline="middle">按并行度展开</text>
+<rect class="bg" x="40" y="200" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="218" text-anchor="middle" dominant-baseline="middle">并行度 2 时，每个算子展开成 2 个子任务；keyBy 处产生全连接 shuffle</text>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">物理执行图是它在 TM 上的实际部署，Flink 不再单独呈现</text>
+</svg>
+<figcaption>图 2：算子链在第二层合并，并行化在第三层展开</figcaption>
+</figure>'''
+
+FIG_KEYBY_SHUFFLE = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：forward 一对一直连与 keyBy 全连接 shuffle 的对比">
+<text class="th" x="380" y="30" text-anchor="middle">forward 一对一直连，keyBy 全连接 shuffle</text>
+<text class="th" x="195" y="62" text-anchor="middle">forward</text>
+<rect class="b1" x="60" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="115" y="97" text-anchor="middle" dominant-baseline="middle">map-1</text>
+<rect class="b1" x="60" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="115" y="157" text-anchor="middle" dominant-baseline="middle">map-2</text>
+<line class="la" x1="170" y1="97" x2="230" y2="97" marker-end="url(#arr-a)"/>
+<line class="la" x1="170" y1="157" x2="230" y2="157" marker-end="url(#arr-a)"/>
+<rect class="b2" x="230" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="285" y="97" text-anchor="middle" dominant-baseline="middle">filter-1</text>
+<rect class="b2" x="230" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="285" y="157" text-anchor="middle" dominant-baseline="middle">filter-2</text>
+<text class="ts" x="195" y="190" text-anchor="middle">本地转发，无网络</text>
+<line class="ld" x1="385" y1="50" x2="385" y2="196"/>
+<text class="th" x="565" y="62" text-anchor="middle">keyBy</text>
+<rect class="b1" x="430" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="485" y="97" text-anchor="middle" dominant-baseline="middle">map-1</text>
+<rect class="b1" x="430" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="485" y="157" text-anchor="middle" dominant-baseline="middle">map-2</text>
+<line class="la" x1="540" y1="97" x2="600" y2="97" marker-end="url(#arr-a)"/>
+<line class="la" x1="540" y1="97" x2="600" y2="157" marker-end="url(#arr-a)"/>
+<line class="la" x1="540" y1="157" x2="600" y2="97" marker-end="url(#arr-a)"/>
+<line class="la" x1="540" y1="157" x2="600" y2="157" marker-end="url(#arr-a)"/>
+<rect class="b3" x="600" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="655" y="97" text-anchor="middle" dominant-baseline="middle">agg-1</text>
+<rect class="b3" x="600" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="655" y="157" text-anchor="middle" dominant-baseline="middle">agg-2</text>
+<text class="ts" x="565" y="190" text-anchor="middle">跨网络交换，链被打断</text>
+<rect class="bg" x="40" y="204" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="220" text-anchor="middle" dominant-baseline="middle">keyBy 只做重分区，不做聚合——聚合发生在后面的 sum/reduce/aggregate</text>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">性能问题常出在 keyBy 之后：数据倾斜、网络开销都从这里开始</text>
+</svg>
+<figcaption>图 2：左边链得起来，右边链不起来——差别只在数据要不要过网络</figcaption>
+</figure>'''
+
+FIG_LATE_DATA = '''<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：Watermark 之后到达的数据的三种归宿">
+<text class="th" x="380" y="32" text-anchor="middle">Watermark 之后到的数据，去哪了</text>
+<text class="ta" x="380" y="62" text-anchor="middle">Watermark 推进到窗口结束时间 → 窗口触发输出</text>
+<line class="ld" x1="60" y1="72" x2="700" y2="72"/>
+<rect class="b2" x="40" y="90" width="215" height="80" rx="9"/>
+<text class="th" x="147" y="112" text-anchor="middle">① 正常到达</text>
+<text class="ts" x="147" y="136" text-anchor="middle" dominant-baseline="middle">Watermark 之前</text>
+<text class="ts" x="147" y="154" text-anchor="middle" dominant-baseline="middle">直接进窗口参与计算</text>
+<rect class="b4" x="272" y="90" width="215" height="80" rx="9"/>
+<text class="th" x="380" y="112" text-anchor="middle">② 轻度迟到</text>
+<text class="ts" x="380" y="136" text-anchor="middle" dominant-baseline="middle">allowedLateness 内</text>
+<text class="ts" x="380" y="154" text-anchor="middle" dominant-baseline="middle">窗口重新触发，修正结果</text>
+<rect class="b5" x="504" y="90" width="216" height="80" rx="9"/>
+<text class="th" x="612" y="112" text-anchor="middle">③ 严重迟到</text>
+<text class="ts" x="612" y="136" text-anchor="middle" dominant-baseline="middle">超过 allowedLateness</text>
+<text class="ts" x="612" y="154" text-anchor="middle" dominant-baseline="middle">侧输出或默认丢弃</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">乱序容忍度调大 → 更准但更慢；allowedLateness 调大 → 状态留更久</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">③ 的量级必须监控：长期丢弃数据而不自知，是最危险的情况</text>
+</svg>
+<figcaption>图 2：迟到不是一种情况，是三种——第三种默认静默丢弃</figcaption>
+</figure>'''
+
+FIG_WINDOW_TYPES = '''<figure class="fig">
+<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 2：滚动、滑动与会话窗口对同一条流的不同切分">
+<text class="th" x="380" y="30" text-anchor="middle">同一条流，三种窗口切出来的桶不一样</text>
+<text class="ts" x="40" y="66" dominant-baseline="middle">滚动 5min</text>
+<rect class="b1" x="150" y="52" width="140" height="28" rx="7"/>
+<text class="ts" x="220" y="66" text-anchor="middle" dominant-baseline="middle">[0,5)</text>
+<rect class="b1" x="295" y="52" width="140" height="28" rx="7"/>
+<text class="ts" x="365" y="66" text-anchor="middle" dominant-baseline="middle">[5,10)</text>
+<rect class="b1" x="440" y="52" width="140" height="28" rx="7"/>
+<text class="ts" x="510" y="66" text-anchor="middle" dominant-baseline="middle">[10,15)</text>
+<text class="ts" x="595" y="66" dominant-baseline="middle">不重叠，元素只属一个</text>
+<text class="ts" x="40" y="131" dominant-baseline="middle">滑动 5/1min</text>
+<rect class="b3" x="150" y="96" width="140" height="22" rx="6"/>
+<text class="ts" x="220" y="107" text-anchor="middle" dominant-baseline="middle">[0,5)</text>
+<rect class="b3" x="208" y="120" width="140" height="22" rx="6"/>
+<text class="ts" x="278" y="131" text-anchor="middle" dominant-baseline="middle">[2,7)</text>
+<rect class="b3" x="266" y="144" width="140" height="22" rx="6"/>
+<text class="ts" x="336" y="155" text-anchor="middle" dominant-baseline="middle">[4,9)</text>
+<text class="ts" x="440" y="131" dominant-baseline="middle">重叠，一个元素属多个窗口</text>
+<text class="ts" x="40" y="197" dominant-baseline="middle">会话 gap=2min</text>
+<rect class="b5" x="150" y="182" width="120" height="30" rx="7"/>
+<text class="ts" x="210" y="197" text-anchor="middle" dominant-baseline="middle">会话 A</text>
+<text class="ts" x="305" y="178" text-anchor="middle">gap</text>
+<line class="ld" x1="275" y1="197" x2="335" y2="197"/>
+<rect class="b5" x="340" y="182" width="170" height="30" rx="7"/>
+<text class="ts" x="425" y="197" text-anchor="middle" dominant-baseline="middle">会话 B</text>
+<text class="ts" x="530" y="197" dominant-baseline="middle">长度由活跃间隔决定</text>
+<rect class="bg" x="40" y="222" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">滑动步长越小，窗口数越多——计算量与重叠度成正比</text>
+<text class="ts" x="380" y="260" text-anchor="middle" dominant-baseline="middle">会话窗口长度不固定，状态何时清理取决于数据，容量更难预估</text>
+</svg>
+<figcaption>图 2：滑动窗口的那三条错开的条，就是"一个元素属于多个窗口"</figcaption>
+</figure>'''
+
 def gen():
     write(
         'flinkcore/architecture', '进阶', ['Flink', '架构', 'JobManager', 'TaskManager'],
@@ -29,7 +169,13 @@ Flink 内部有清晰的图演化链路：
 4. **物理执行图**：实际运行在 TM 上的任务与数据交换。
 
 > [!NOTE] 算子链
-> 上下游算子如果并行度相同、均为 one-to-one 转发、且没有被禁用链，就会被合并进同一个 Task，减少线程切换与网络序列化开销。'''),
+> 上下游算子如果并行度相同、均为 one-to-one 转发、且没有被禁用链，就会被合并进同一个 Task，减少线程切换与网络序列化开销。
+
+''' + FIG_GRAPH_LAYERS + '''
+
+每一层只做一件事：第二层做**算子链合并**（把能本地转发的算子打包），第三层做**并行化展开**（按并行度把每个算子变成 N 个子任务）。
+
+物理执行图不是一个独立的数据结构，它是 ExecutionGraph 在 TaskManager 上的实际部署形态，Flink 内部并不单独构造它。'''),
             ('## 三、Slot 共享与资源计算', '''
 一个 TM 的 slot 数代表它能并行执行的子任务槽位。开启 slot sharing（默认）后，不同算子的子任务可以共享同一个 slot，使集群资源利用率更高。
 
@@ -81,7 +227,13 @@ Flink 内部有清晰的图演化链路：
             ('## 二、算子链何时形成', '''
 形成算子链需要同时满足：上下游并行度相同、数据转发模式为 one-to-one（forward）、链未被显式禁用、算子在同一 Slot 共享组。
 
-`keyBy` 会产生 shuffle，因此会**打断算子链**——它是网络数据交换的边界。理解这一点，就能解释为什么很多性能问题出在 keyBy 之后。'''),
+`keyBy` 会产生 shuffle，因此会**打断算子链**——它是网络数据交换的边界。理解这一点，就能解释为什么很多性能问题出在 keyBy 之后。
+
+''' + FIG_KEYBY_SHUFFLE + '''
+
+左右两边的差别只有一个：**数据要不要过网络**。forward 模式下，上游第 1 个子任务的数据只流向下游第 1 个子任务，在同一线程里直接传对象引用，所以能合并成链；keyBy 之后每个上游子任务都要把数据按 key 的哈希分发给所有下游子任务，必须序列化、走网络缓冲区。
+
+数据倾斜、反压、序列化开销这几类问题，几乎都集中在 shuffle 边界上。'''),
             ('## 三、什么时候禁用算子链', '''
 - 某个算子极重，想独占 Slot 或单独设置并行度。
 - 需要把某段逻辑隔离，便于观测其指标与反压。
@@ -145,7 +297,13 @@ Watermark 是一条特殊记录，表示「事件时间已推进到 T，早于 T
 - **无界迟到**：超过允许延迟的数据默认被丢弃，必须监控其量级。
 
 > [!WARNING] 状态保留代价
-> allowedLateness 越大，窗口状态保留越久，内存压力越大。设置前要估算「最大迟到时间 × 数据量」。'''),
+> allowedLateness 越大，窗口状态保留越久，内存压力越大。设置前要估算「最大迟到时间 × 数据量」。
+
+''' + FIG_LATE_DATA + '''
+
+把迟到拆成三档来看，调参就有了着力点：乱序容忍度管的是第一档能覆盖多少，allowedLateness 管的是第二档能挽回多少，侧输出管的是第三档别悄悄消失。
+
+**第三档的量级必须有监控。** 默认行为是直接丢弃且不报错，一旦上游延迟变大，数据会持续无声流失，等业务发现对不上账时已经很难追溯。'''),
         ],
         fig([(20,60,180,44,'事件时间 10:00','乱序到达','b1'),(225,60,180,44,'事件时间 10:03','后到先算','b2'),(430,60,180,44,'Watermark','推进到 10:05','b3'),(635,60,105,44,'窗口触发','输出结果','b5')],
             [(200,82,225,82,'l'),(405,82,430,82,'l'),(610,82,635,82,'l')],
@@ -186,7 +344,13 @@ Watermark 是一条特殊记录，表示「事件时间已推进到 T，早于 T
 | 滑动 Sliding | 固定长度、有重叠 | 一个元素可属多个窗口 | 最近 5 分钟每 1 分钟统计 |
 | 会话 Session | 按空闲gap切分 | 长度不固定 | 用户行为会话分析 |
 
-**全局窗口（GlobalWindow）**需要自定义触发器才会输出，是 CEP 等场景的基础。'''),
+**全局窗口（GlobalWindow）**需要自定义触发器才会输出，是 CEP 等场景的基础。
+
+''' + FIG_WINDOW_TYPES + '''
+
+图里滑动窗口那三条错开的条，就是「一个元素属于多个窗口」的直观样子：窗口长度 5 分钟、步长 1 分钟时，每条数据会被放进 5 个窗口，计算量和状态都是滚动窗口的 5 倍。
+
+会话窗口的麻烦在于**长度由数据决定**：一个一直活跃的用户，会话可能持续数小时不关闭，状态也就一直留着。做容量评估时要按最坏情况估，不能按平均会话长度。'''),
             ('## 二、窗口的组成部分', '''
 一个完整的窗口计算包含：
 

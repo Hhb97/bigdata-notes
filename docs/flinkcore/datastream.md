@@ -58,6 +58,47 @@ summary: DataStream API 与算子链：转换算子、keyBy 语义、算子链�
 
 `keyBy` 会产生 shuffle，因此会**打断算子链**——它是网络数据交换的边界。理解这一点，就能解释为什么很多性能问题出在 keyBy 之后。
 
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：forward 一对一直连与 keyBy 全连接 shuffle 的对比">
+<text class="th" x="380" y="30" text-anchor="middle">forward 一对一直连，keyBy 全连接 shuffle</text>
+<text class="th" x="195" y="62" text-anchor="middle">forward</text>
+<rect class="b1" x="60" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="115" y="97" text-anchor="middle" dominant-baseline="middle">map-1</text>
+<rect class="b1" x="60" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="115" y="157" text-anchor="middle" dominant-baseline="middle">map-2</text>
+<line class="la" x1="170" y1="97" x2="230" y2="97" marker-end="url(#arr-a)"/>
+<line class="la" x1="170" y1="157" x2="230" y2="157" marker-end="url(#arr-a)"/>
+<rect class="b2" x="230" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="285" y="97" text-anchor="middle" dominant-baseline="middle">filter-1</text>
+<rect class="b2" x="230" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="285" y="157" text-anchor="middle" dominant-baseline="middle">filter-2</text>
+<text class="ts" x="195" y="190" text-anchor="middle">本地转发，无网络</text>
+<line class="ld" x1="385" y1="50" x2="385" y2="196"/>
+<text class="th" x="565" y="62" text-anchor="middle">keyBy</text>
+<rect class="b1" x="430" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="485" y="97" text-anchor="middle" dominant-baseline="middle">map-1</text>
+<rect class="b1" x="430" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="485" y="157" text-anchor="middle" dominant-baseline="middle">map-2</text>
+<line class="la" x1="540" y1="97" x2="600" y2="97" marker-end="url(#arr-a)"/>
+<line class="la" x1="540" y1="97" x2="600" y2="157" marker-end="url(#arr-a)"/>
+<line class="la" x1="540" y1="157" x2="600" y2="97" marker-end="url(#arr-a)"/>
+<line class="la" x1="540" y1="157" x2="600" y2="157" marker-end="url(#arr-a)"/>
+<rect class="b3" x="600" y="80" width="110" height="34" rx="7"/>
+<text class="ts" x="655" y="97" text-anchor="middle" dominant-baseline="middle">agg-1</text>
+<rect class="b3" x="600" y="140" width="110" height="34" rx="7"/>
+<text class="ts" x="655" y="157" text-anchor="middle" dominant-baseline="middle">agg-2</text>
+<text class="ts" x="565" y="190" text-anchor="middle">跨网络交换，链被打断</text>
+<rect class="bg" x="40" y="204" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="220" text-anchor="middle" dominant-baseline="middle">keyBy 只做重分区，不做聚合——聚合发生在后面的 sum/reduce/aggregate</text>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">性能问题常出在 keyBy 之后：数据倾斜、网络开销都从这里开始</text>
+</svg>
+<figcaption>图 2：左边链得起来，右边链不起来——差别只在数据要不要过网络</figcaption>
+</figure>
+
+左右两边的差别只有一个：**数据要不要过网络**。forward 模式下，上游第 1 个子任务的数据只流向下游第 1 个子任务，在同一线程里直接传对象引用，所以能合并成链；keyBy 之后每个上游子任务都要把数据按 key 的哈希分发给所有下游子任务，必须序列化、走网络缓冲区。
+
+数据倾斜、反压、序列化开销这几类问题，几乎都集中在 shuffle 边界上。
+
 ## 三、什么时候禁用算子链
 
 - 某个算子极重，想独占 Slot 或单独设置并行度。

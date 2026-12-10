@@ -66,6 +66,34 @@ Watermark 是一条特殊记录，表示「事件时间已推进到 T，早于 T
 > [!WARNING] 状态保留代价
 > allowedLateness 越大，窗口状态保留越久，内存压力越大。设置前要估算「最大迟到时间 × 数据量」。
 
+<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：Watermark 之后到达的数据的三种归宿">
+<text class="th" x="380" y="32" text-anchor="middle">Watermark 之后到的数据，去哪了</text>
+<text class="ta" x="380" y="62" text-anchor="middle">Watermark 推进到窗口结束时间 → 窗口触发输出</text>
+<line class="ld" x1="60" y1="72" x2="700" y2="72"/>
+<rect class="b2" x="40" y="90" width="215" height="80" rx="9"/>
+<text class="th" x="147" y="112" text-anchor="middle">① 正常到达</text>
+<text class="ts" x="147" y="136" text-anchor="middle" dominant-baseline="middle">Watermark 之前</text>
+<text class="ts" x="147" y="154" text-anchor="middle" dominant-baseline="middle">直接进窗口参与计算</text>
+<rect class="b4" x="272" y="90" width="215" height="80" rx="9"/>
+<text class="th" x="380" y="112" text-anchor="middle">② 轻度迟到</text>
+<text class="ts" x="380" y="136" text-anchor="middle" dominant-baseline="middle">allowedLateness 内</text>
+<text class="ts" x="380" y="154" text-anchor="middle" dominant-baseline="middle">窗口重新触发，修正结果</text>
+<rect class="b5" x="504" y="90" width="216" height="80" rx="9"/>
+<text class="th" x="612" y="112" text-anchor="middle">③ 严重迟到</text>
+<text class="ts" x="612" y="136" text-anchor="middle" dominant-baseline="middle">超过 allowedLateness</text>
+<text class="ts" x="612" y="154" text-anchor="middle" dominant-baseline="middle">侧输出或默认丢弃</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">乱序容忍度调大 → 更准但更慢；allowedLateness 调大 → 状态留更久</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">③ 的量级必须监控：长期丢弃数据而不自知，是最危险的情况</text>
+</svg>
+<figcaption>图 2：迟到不是一种情况，是三种——第三种默认静默丢弃</figcaption>
+</figure>
+
+把迟到拆成三档来看，调参就有了着力点：乱序容忍度管的是第一档能覆盖多少，allowedLateness 管的是第二档能挽回多少，侧输出管的是第三档别悄悄消失。
+
+**第三档的量级必须有监控。** 默认行为是直接丢弃且不报错，一旦上游延迟变大，数据会持续无声流失，等业务发现对不上账时已经很难追溯。
+
 ## 例子：先定业务时间语义，再调 Watermark 与迟到策略
 
 三者构成一个完整的事件时间方案，缺一不可。

@@ -25,6 +25,43 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 > 每次版本升级、并行度调整前先手动做 Savepoint，升级失败可回滚到原版本与状态。
 
 <figure class="fig">
+<svg viewBox="0 0 760 220" class="dg" role="img" aria-label="图 2：用 Savepoint 做版本升级与回退的流程">
+<text class="th" x="380" y="30" text-anchor="middle">版本升级：Savepoint 是唯一安全的回退点</text>
+<rect class="b1" x="30" y="62" width="130" height="44" rx="9"/>
+<text class="tb" x="95" y="78" text-anchor="middle" dominant-baseline="middle">① 停止作业</text>
+<text class="ts" x="95" y="96" text-anchor="middle" dominant-baseline="middle">带 Savepoint</text>
+<line class="l" x1="160" y1="84" x2="185" y2="84" marker-end="url(#arr)"/>
+<rect class="b2" x="185" y="62" width="130" height="44" rx="9"/>
+<text class="tb" x="250" y="78" text-anchor="middle" dominant-baseline="middle">② 改代码</text>
+<text class="ts" x="250" y="96" text-anchor="middle" dominant-baseline="middle">保留 UID</text>
+<line class="l" x1="315" y1="84" x2="340" y2="84" marker-end="url(#arr)"/>
+<rect class="b3" x="340" y="62" width="130" height="44" rx="9"/>
+<text class="tb" x="405" y="78" text-anchor="middle" dominant-baseline="middle">③ 从 SP 启动</text>
+<text class="ts" x="405" y="96" text-anchor="middle" dominant-baseline="middle">按 UID 匹配状态</text>
+<line class="l" x1="470" y1="84" x2="495" y2="84" marker-end="url(#arr)"/>
+<rect class="b5" x="495" y="62" width="110" height="44" rx="9"/>
+<text class="tb" x="550" y="78" text-anchor="middle" dominant-baseline="middle">④ 验证</text>
+<text class="ts" x="550" y="96" text-anchor="middle" dominant-baseline="middle">看指标</text>
+<line class="l" x1="605" y1="84" x2="630" y2="84" marker-end="url(#arr)"/>
+<rect class="b4" x="630" y="62" width="100" height="44" rx="9"/>
+<text class="tb" x="680" y="78" text-anchor="middle" dominant-baseline="middle">⑤ 清理</text>
+<text class="ts" x="680" y="96" text-anchor="middle" dominant-baseline="middle">删旧 SP</text>
+<line class="ld" x1="550" y1="110" x2="550" y2="134"/>
+<line class="ld" x1="550" y1="134" x2="95" y2="134"/>
+<line class="la" x1="95" y1="134" x2="95" y2="112" marker-end="url(#arr-a)"/>
+<text class="ts" x="322" y="148" text-anchor="middle">失败就用同一个 Savepoint 回滚到旧版本</text>
+<rect class="bg" x="40" y="162" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="180" text-anchor="middle" dominant-baseline="middle">没设 UID 时 Flink 按算子位置自动生成，改一行代码就可能错配整个状态</text>
+<text class="ts" x="380" y="200" text-anchor="middle" dominant-baseline="middle">--allowNonRestoredState 能跳过不匹配的状态，但那等于默默丢掉它们</text>
+</svg>
+<figcaption>图 2：升级能不能回退，取决于升级前那一步做没做</figcaption>
+</figure>
+
+关键在于**第一步**：升级前那次 `stop-with-savepoint` 决定了后面还有没有退路。省掉它，新版本一旦有问题，旧状态就找不回来了——Checkpoint 虽然也在，但它会被自动清理，格式也不保证跨版本可读。
+
+验证通过之前不要删旧 Savepoint；它是整个升级流程里唯一的回滚凭据。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：Savepoint 支撑升级与迁移的标准流程">
 <rect class="b1" x="25" y="60" width="150" height="42" rx="9"/>
 <rect class="b2" x="200" y="60" width="150" height="42" rx="9"/>
