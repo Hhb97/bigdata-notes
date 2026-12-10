@@ -51,6 +51,38 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 - **优势**：声明式、弹性、生态统一、滚动升级。
 - **挑战**：网络与本地盘、状态后端的持久化、长时间运行作业的稳定性。
 
+<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：YARN 队列与 Kubernetes 命名空间两种多租户隔离模型">
+<text class="th" x="380" y="30" text-anchor="middle">多租户隔离：YARN 靠队列，K8s 靠命名空间</text>
+<rect class="bg" x="40" y="56" width="330" height="120" rx="10"/>
+<text class="th" x="205" y="76" text-anchor="middle">YARN</text>
+<rect class="b1" x="60" y="90" width="290" height="30" rx="7"/>
+<text class="ts" x="205" y="105" text-anchor="middle" dominant-baseline="middle">ResourceManager 全局分配</text>
+<rect class="b2" x="60" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="127" y="141" text-anchor="middle" dominant-baseline="middle">队列 prod</text>
+<rect class="b2" x="215" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="282" y="141" text-anchor="middle" dominant-baseline="middle">队列 dev</text>
+<text class="ta" x="205" y="168" text-anchor="middle">容量/公平调度</text>
+<rect class="bg" x="390" y="56" width="330" height="120" rx="10"/>
+<text class="th" x="555" y="76" text-anchor="middle">Kubernetes</text>
+<rect class="b3" x="410" y="90" width="290" height="30" rx="7"/>
+<text class="ts" x="555" y="105" text-anchor="middle" dominant-baseline="middle">Pod 为最小调度单元</text>
+<rect class="b4" x="410" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="477" y="141" text-anchor="middle" dominant-baseline="middle">ns + Quota</text>
+<rect class="b4" x="565" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="632" y="141" text-anchor="middle" dominant-baseline="middle">ns + Quota</text>
+<text class="ta" x="555" y="168" text-anchor="middle">声明式、可滚动升级</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">YARN 的强项是成熟的多租户队列与容量保证，适合共享大集群</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">K8s 的强项是弹性与统一生态，但本地盘和长运行作业要额外设计</text>
+</svg>
+<figcaption>图 2：两种隔离单位不同，多租户能力也就落在不同的层上</figcaption>
+</figure>
+
+两者的隔离单位不同，多租户能力也就落在不同的层：YARN 把资源切成**队列**，容量调度能给每个队列保底和上限，这套机制为多租户大集群而生，很成熟；K8s 的单位是 **Namespace + ResourceQuota**，隔离更彻底（连网络和存储都隔离），但队列式的"保底容量 + 借用空闲"语义要靠额外组件补。
+
+所以选型往往不是看谁先进：已有大规模共享集群、租户之间要抢资源的，YARN 的队列更顺手；要弹性伸缩、和在线服务统一基础设施的，K8s 更合适。
+
 ## 三、选型对比
 
 | 维度 | YARN | Kubernetes |

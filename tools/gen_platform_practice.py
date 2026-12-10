@@ -2,6 +2,209 @@
 """平台与实战：调度、K8s、监控、实时数仓、E2E 案例、故障排查，共 6 篇。"""
 from pagegen import write, fig
 
+# 页内第二张图：手写 SVG（pagegen.fig 只支持单行方块流程图）。
+# 注意 <figure> 内部不能有空行，check.py 会校验。
+FIG_TENANCY = '''<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：YARN 队列与 Kubernetes 命名空间两种多租户隔离模型">
+<text class="th" x="380" y="30" text-anchor="middle">多租户隔离：YARN 靠队列，K8s 靠命名空间</text>
+<rect class="bg" x="40" y="56" width="330" height="120" rx="10"/>
+<text class="th" x="205" y="76" text-anchor="middle">YARN</text>
+<rect class="b1" x="60" y="90" width="290" height="30" rx="7"/>
+<text class="ts" x="205" y="105" text-anchor="middle" dominant-baseline="middle">ResourceManager 全局分配</text>
+<rect class="b2" x="60" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="127" y="141" text-anchor="middle" dominant-baseline="middle">队列 prod</text>
+<rect class="b2" x="215" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="282" y="141" text-anchor="middle" dominant-baseline="middle">队列 dev</text>
+<text class="ta" x="205" y="168" text-anchor="middle">容量/公平调度</text>
+<rect class="bg" x="390" y="56" width="330" height="120" rx="10"/>
+<text class="th" x="555" y="76" text-anchor="middle">Kubernetes</text>
+<rect class="b3" x="410" y="90" width="290" height="30" rx="7"/>
+<text class="ts" x="555" y="105" text-anchor="middle" dominant-baseline="middle">Pod 为最小调度单元</text>
+<rect class="b4" x="410" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="477" y="141" text-anchor="middle" dominant-baseline="middle">ns + Quota</text>
+<rect class="b4" x="565" y="126" width="135" height="30" rx="7"/>
+<text class="ts" x="632" y="141" text-anchor="middle" dominant-baseline="middle">ns + Quota</text>
+<text class="ta" x="555" y="168" text-anchor="middle">声明式、可滚动升级</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">YARN 的强项是成熟的多租户队列与容量保证，适合共享大集群</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">K8s 的强项是弹性与统一生态，但本地盘和长运行作业要额外设计</text>
+</svg>
+<figcaption>图 2：两种隔离单位不同，多租户能力也就落在不同的层上</figcaption>
+</figure>'''
+
+FIG_DEPLOY_MODES = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：Session、Per-Job 与 Application 三种部署模式的差别">
+<text class="th" x="380" y="30" text-anchor="middle">三种部署模式：JobGraph 在哪里生成</text>
+<rect class="bg" x="40" y="56" width="220" height="140" rx="10"/>
+<text class="th" x="150" y="76" text-anchor="middle">Session</text>
+<rect class="b1" x="60" y="90" width="180" height="28" rx="6"/>
+<text class="ts" x="150" y="104" text-anchor="middle" dominant-baseline="middle">Client 生成图</text>
+<line class="la" x1="150" y1="118" x2="150" y2="132" marker-end="url(#arr-a)"/>
+<rect class="b2" x="60" y="132" width="180" height="28" rx="6"/>
+<text class="ts" x="150" y="146" text-anchor="middle" dominant-baseline="middle">共享 JM / 多作业</text>
+<text class="ts" x="150" y="176" text-anchor="middle">隔离最差，起得最快</text>
+<rect class="bg" x="270" y="56" width="220" height="140" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">Per-Job</text>
+<rect class="b1" x="290" y="90" width="180" height="28" rx="6"/>
+<text class="ts" x="380" y="104" text-anchor="middle" dominant-baseline="middle">Client 生成图</text>
+<line class="la" x1="380" y1="118" x2="380" y2="132" marker-end="url(#arr-a)"/>
+<rect class="b3" x="290" y="132" width="180" height="28" rx="6"/>
+<text class="ts" x="380" y="146" text-anchor="middle" dominant-baseline="middle">独占 JM / 单作业</text>
+<text class="ts" x="380" y="176" text-anchor="middle">隔离好，Client 负担重</text>
+<rect class="bg" x="500" y="56" width="220" height="140" rx="10"/>
+<text class="th" x="610" y="76" text-anchor="middle">Application</text>
+<rect class="b5" x="520" y="90" width="180" height="28" rx="6"/>
+<text class="ts" x="610" y="104" text-anchor="middle" dominant-baseline="middle">JM 内生成图</text>
+<line class="la" x1="610" y1="118" x2="610" y2="132" marker-end="url(#arr-a)"/>
+<rect class="b3" x="520" y="132" width="180" height="28" rx="6"/>
+<text class="ts" x="610" y="146" text-anchor="middle" dominant-baseline="middle">独占 JM / 单应用</text>
+<text class="ta" x="610" y="176" text-anchor="middle">生产推荐</text>
+<rect class="bg" x="40" y="206" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">Application 模式把 main 放进 JM 执行，Client 不再需要本地依赖</text>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">这消掉了「本地能提交、CI 上提交失败」这类环境差异问题</text>
+</svg>
+<figcaption>图 2：差别就在第一个框——图在客户端生成，还是在集群里生成</figcaption>
+</figure>'''
+
+FIG_ALERT_RUNBOOK = '''<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 2：四类常见告警各自的第一排查步骤与常见根因">
+<text class="th" x="380" y="30" text-anchor="middle">每条告警都要能回答：第一步看哪里</text>
+<text class="ts" x="130" y="62" text-anchor="middle">告警</text>
+<text class="ts" x="350" y="62" text-anchor="middle">第一步看</text>
+<text class="ts" x="600" y="62" text-anchor="middle">常见根因</text>
+<rect class="b4" x="40" y="76" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="91" text-anchor="middle" dominant-baseline="middle">consumer lag 增长</text>
+<line class="la" x1="220" y1="91" x2="240" y2="91" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="76" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="91" text-anchor="middle" dominant-baseline="middle">backPressure 面板</text>
+<line class="la" x1="460" y1="91" x2="480" y2="91" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="76" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="91" text-anchor="middle" dominant-baseline="middle">下游慢 / 并行度不足 / 倾斜</text>
+<rect class="b4" x="40" y="112" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="127" text-anchor="middle" dominant-baseline="middle">Checkpoint 失败</text>
+<line class="la" x1="220" y1="127" x2="240" y2="127" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="112" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="127" text-anchor="middle" dominant-baseline="middle">时长趋势 + 状态大小</text>
+<line class="la" x1="460" y1="127" x2="480" y2="127" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="112" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="127" text-anchor="middle" dominant-baseline="middle">反压 / 状态过大 / 存储故障</text>
+<rect class="b4" x="40" y="148" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="163" text-anchor="middle" dominant-baseline="middle">Watermark 不推进</text>
+<line class="la" x1="220" y1="163" x2="240" y2="163" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="148" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="163" text-anchor="middle" dominant-baseline="middle">Source 各分区水位</text>
+<line class="la" x1="460" y1="163" x2="480" y2="163" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="148" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="163" text-anchor="middle" dominant-baseline="middle">空闲分区 / 数据断流</text>
+<rect class="b4" x="40" y="184" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="199" text-anchor="middle" dominant-baseline="middle">作业频繁重启</text>
+<line class="la" x1="220" y1="199" x2="240" y2="199" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="184" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="199" text-anchor="middle" dominant-baseline="middle">重启原因 + GC 日志</text>
+<line class="la" x1="460" y1="199" x2="480" y2="199" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="184" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="199" text-anchor="middle" dominant-baseline="middle">资源不足 / OOM / 依赖抖动</text>
+<rect class="bg" x="40" y="222" width="680" height="32" rx="9"/>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">没有 runbook 的告警等于噪音：响半夜也没人知道第一步该做什么</text>
+</svg>
+<figcaption>图 2：告警的价值不在于响，在于响了知道去哪看</figcaption>
+</figure>'''
+
+FIG_DIM_JOIN = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：小维表广播与大维表异步查询加缓存两种关联方式">
+<text class="th" x="380" y="30" text-anchor="middle">维表关联：小表广播，大表异步查 + 缓存</text>
+<rect class="bg" x="40" y="56" width="330" height="130" rx="10"/>
+<text class="th" x="205" y="76" text-anchor="middle">小维表（万级以内）</text>
+<rect class="b1" x="60" y="92" width="130" height="34" rx="7"/>
+<text class="ts" x="125" y="109" text-anchor="middle" dominant-baseline="middle">主流</text>
+<line class="la" x1="190" y1="109" x2="230" y2="109" marker-end="url(#arr-a)"/>
+<rect class="b2" x="230" y="92" width="120" height="34" rx="7"/>
+<text class="ts" x="290" y="109" text-anchor="middle" dominant-baseline="middle">本地副本</text>
+<text class="ts" x="205" y="146" text-anchor="middle">广播到每个子任务，内存里 join</text>
+<text class="ta" x="205" y="170" text-anchor="middle">零网络开销</text>
+<rect class="bg" x="390" y="56" width="330" height="130" rx="10"/>
+<text class="th" x="555" y="76" text-anchor="middle">大维表（千万级）</text>
+<rect class="b1" x="410" y="92" width="110" height="34" rx="7"/>
+<text class="ts" x="465" y="109" text-anchor="middle" dominant-baseline="middle">主流</text>
+<line class="la" x1="520" y1="109" x2="550" y2="109" marker-end="url(#arr-a)"/>
+<rect class="b4" x="550" y="92" width="70" height="34" rx="7"/>
+<text class="ts" x="585" y="109" text-anchor="middle" dominant-baseline="middle">缓存</text>
+<line class="la" x1="620" y1="109" x2="650" y2="109" marker-end="url(#arr-a)"/>
+<rect class="b5" x="650" y="92" width="60" height="34" rx="7"/>
+<text class="ts" x="680" y="109" text-anchor="middle" dominant-baseline="middle">DB</text>
+<text class="ts" x="555" y="146" text-anchor="middle">异步 IO 查库，结果进缓存</text>
+<text class="ta" x="555" y="170" text-anchor="middle">别用同步查，会卡住算子</text>
+<rect class="bg" x="40" y="196" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">同步查库是实时数仓最常见的性能杀手：每条记录一次 RTT</text>
+<text class="ts" x="380" y="234" text-anchor="middle" dominant-baseline="middle">维表有变更时还要考虑时效：temporal join 能按版本关联历史快照</text>
+</svg>
+<figcaption>图 2：维表多大，决定了它该被搬过来还是被查过去</figcaption>
+</figure>'''
+
+FIG_CRASH_POINTS = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：两阶段提交过程中三个崩溃时间点的恢复行为">
+<text class="th" x="380" y="30" text-anchor="middle">在哪一刻崩溃，决定了恢复怎么做</text>
+<rect class="b1" x="40" y="62" width="150" height="36" rx="8"/>
+<text class="ts" x="115" y="80" text-anchor="middle" dominant-baseline="middle">写 Kafka 事务</text>
+<line class="l" x1="190" y1="80" x2="215" y2="80" marker-end="url(#arr)"/>
+<rect class="b2" x="215" y="62" width="150" height="36" rx="8"/>
+<text class="ts" x="290" y="80" text-anchor="middle" dominant-baseline="middle">Checkpoint 完成</text>
+<line class="l" x1="365" y1="80" x2="390" y2="80" marker-end="url(#arr)"/>
+<rect class="b3" x="390" y="62" width="150" height="36" rx="8"/>
+<text class="ts" x="465" y="80" text-anchor="middle" dominant-baseline="middle">提交事务</text>
+<line class="l" x1="540" y1="80" x2="565" y2="80" marker-end="url(#arr)"/>
+<rect class="b5" x="565" y="62" width="155" height="36" rx="8"/>
+<text class="ts" x="642" y="80" text-anchor="middle" dominant-baseline="middle">下游可见</text>
+<line class="ld" x1="205" y1="98" x2="205" y2="128"/>
+<rect class="b4" x="120" y="128" width="170" height="30" rx="7"/>
+<text class="ts" x="205" y="143" text-anchor="middle" dominant-baseline="middle">① 崩在这</text>
+<text class="ts" x="205" y="174" text-anchor="middle">事务未提交，回滚即可</text>
+<line class="ld" x1="380" y1="98" x2="380" y2="128"/>
+<rect class="b4" x="300" y="128" width="170" height="30" rx="7"/>
+<text class="ts" x="385" y="143" text-anchor="middle" dominant-baseline="middle">② 崩在这</text>
+<text class="ts" x="385" y="174" text-anchor="middle">重放后重新提交</text>
+<line class="ld" x1="555" y1="98" x2="555" y2="128"/>
+<rect class="b4" x="480" y="128" width="170" height="30" rx="7"/>
+<text class="ts" x="565" y="143" text-anchor="middle" dominant-baseline="middle">③ 崩在这</text>
+<text class="ts" x="565" y="174" text-anchor="middle">已提交，不会重复</text>
+<rect class="bg" x="40" y="194" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="212" text-anchor="middle" dominant-baseline="middle">关键是 Flink 用 Checkpoint id 识别未完成事务：恢复时先清理再重放</text>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">未提交的事务数据对下游始终不可见，所以三种情况都不会产生重复</text>
+</svg>
+<figcaption>图 2：三个时间点崩，恢复动作不同，但结果都是不重不漏</figcaption>
+</figure>'''
+
+FIG_TROUBLESHOOT_FLOW = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：故障排查五步法，紧急时先恢复再查根因">
+<text class="th" x="380" y="30" text-anchor="middle">出事时的顺序：先恢复，再找根因</text>
+<rect class="b1" x="40" y="60" width="200" height="44" rx="9"/>
+<text class="tb" x="140" y="78" text-anchor="middle" dominant-baseline="middle">① 定范围</text>
+<text class="ts" x="140" y="94" text-anchor="middle" dominant-baseline="middle">哪层 / 哪个作业 / 哪个算子</text>
+<line class="l" x1="240" y1="82" x2="265" y2="82" marker-end="url(#arr)"/>
+<rect class="b2" x="265" y="60" width="200" height="44" rx="9"/>
+<text class="tb" x="365" y="78" text-anchor="middle" dominant-baseline="middle">② 看趋势</text>
+<text class="ts" x="365" y="94" text-anchor="middle" dominant-baseline="middle">突变多半跟发布有关</text>
+<line class="l" x1="465" y1="82" x2="490" y2="82" marker-end="url(#arr)"/>
+<rect class="b3" x="490" y="60" width="230" height="44" rx="9"/>
+<text class="tb" x="605" y="78" text-anchor="middle" dominant-baseline="middle">③ 找最慢</text>
+<text class="ts" x="605" y="94" text-anchor="middle" dominant-baseline="middle">沿数据流找瓶颈算子</text>
+<line class="la" x1="605" y1="104" x2="605" y2="122" marker-end="url(#arr-a)"/>
+<rect class="b4" x="490" y="122" width="230" height="44" rx="9"/>
+<text class="tb" x="605" y="140" text-anchor="middle" dominant-baseline="middle">④ 验证假设</text>
+<text class="ts" x="605" y="156" text-anchor="middle" dominant-baseline="middle">日志 / 回放 / 小流量复现</text>
+<line class="la" x1="490" y1="144" x2="465" y2="144" marker-end="url(#arr-a)"/>
+<rect class="b5" x="265" y="122" width="200" height="44" rx="9"/>
+<text class="tb" x="365" y="140" text-anchor="middle" dominant-baseline="middle">⑤ 先恢复</text>
+<text class="ts" x="365" y="156" text-anchor="middle" dominant-baseline="middle">回滚 / 扩容止血</text>
+<line class="la" x1="265" y1="144" x2="240" y2="144" marker-end="url(#arr-a)"/>
+<text class="ta" x="140" y="144" text-anchor="middle">再查根因</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">紧急时第 5 步要提前做：先把服务恢复，根因可以事后慢慢查</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">但事后一定要真的去查——跳过根因的「恢复」会原样复发</text>
+</svg>
+<figcaption>图 2：五步有固定顺序，但第五步可以插队</figcaption>
+</figure>'''
+
 def gen():
     write(
         'platform/scheduler', '进阶', ['YARN', 'Kubernetes', '资源调度', '大数据平台'],
@@ -23,7 +226,13 @@ YARN 以队列组织资源，支持容量调度与公平调度，适合多租户
 K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔离，用 Operator 管理有状态应用。
 
 - **优势**：声明式、弹性、生态统一、滚动升级。
-- **挑战**：网络与本地盘、状态后端的持久化、长时间运行作业的稳定性。'''),
+- **挑战**：网络与本地盘、状态后端的持久化、长时间运行作业的稳定性。
+
+''' + FIG_TENANCY + '''
+
+两者的隔离单位不同，多租户能力也就落在不同的层：YARN 把资源切成**队列**，容量调度能给每个队列保底和上限，这套机制为多租户大集群而生，很成熟；K8s 的单位是 **Namespace + ResourceQuota**，隔离更彻底（连网络和存储都隔离），但队列式的"保底容量 + 借用空闲"语义要靠额外组件补。
+
+所以选型往往不是看谁先进：已有大规模共享集群、租户之间要抢资源的，YARN 的队列更顺手；要弹性伸缩、和在线服务统一基础设施的，K8s 更合适。'''),
             ('## 三、选型对比', '''
 | 维度 | YARN | Kubernetes |
 | --- | --- | --- |
@@ -72,7 +281,13 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 | Application | 每个应用独立集群，main 在集群执行 | 高且更轻 | 生产推荐 |
 
 > [!NOTE] Application Mode 的优势
-> 用户 main 方法在 JobManager 中执行，避免 Client 生成 JobGraph 的本地依赖与环境差异；作业图的生成与提交都在集群侧完成。'''),
+> 用户 main 方法在 JobManager 中执行，避免 Client 生成 JobGraph 的本地依赖与环境差异；作业图的生成与提交都在集群侧完成。
+
+''' + FIG_DEPLOY_MODES + '''
+
+三种模式的差别全在第一个框：**JobGraph 是在客户端生成，还是在集群里生成**。
+
+Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能构图，于是本地 JDK 版本、依赖冲突、网络能不能连到集群，都会变成提交失败的原因——「本地能提交、CI 上提交失败」这类问题基本都出在这里。Application Mode 把 main 方法挪进 JobManager 执行，客户端只负责把 jar 丢过去，环境差异就消失了。'''),
             ('## 二、关键配置', '''
 - **状态与元数据外置**：Checkpoint/Savepoint 路径指向 S3/HDFS，绝不能放 Pod 本地盘。
 - **HA**：启用 K8s HA，JM 故障后由备节点接管。
@@ -129,7 +344,13 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 - **反压告警**：某算子 backPressured 长时间 HIGH → 定位瓶颈。
 - **延迟告警**：Watermark 长时间不推进 → 可能 Source 空闲或数据断流。
 
-每条告警要带 runbook：看哪个面板、可能原因、第一步做什么。'''),
+每条告警要带 runbook：看哪个面板、可能原因、第一步做什么。
+
+''' + FIG_ALERT_RUNBOOK + '''
+
+**告警的价值不在于响，在于响了之后有人知道去哪看。** 一条只写着「Checkpoint 失败」的告警，半夜叫醒人之后还要从头摸索；写清楚「先看时长趋势和状态大小」，排查就能直接从第二步开始。
+
+配告警时顺手问一句：这条响了，值班的人第一个动作是什么？答不上来，这条告警大概率会在几周后被静音。'''),
             ('## 三、稳定性实践', '''
 - 定期演练故障恢复（杀 TM、重启 JM），验证 Checkpoint 可用。
 - 对空闲 Source 配置 idle timeout，避免 Watermark 被卡住。
@@ -178,7 +399,15 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 | ADS | 写入 OLAP/缓存 | 面向查询 SLA |
 
 > [!TIP] 维表关联的两种做法
-> 小维表广播或缓存查询；大维表走 temporal join 或异步 IO + 缓存，避免每条记录查库。'''),
+> 小维表广播或缓存查询；大维表走 temporal join 或异步 IO + 缓存，避免每条记录查库。
+
+''' + FIG_DIM_JOIN + '''
+
+**维表多大，决定了它该被搬过来还是被查过去。** 万级以内的小表直接广播，每个子任务持有一份副本，关联就是一次内存查找；千万级的大表搬不动，只能异步查库并加缓存。
+
+这里最常见的性能杀手是**同步查库**：每条记录一次 RTT，哪怕只有 2ms，百万 QPS 下也直接把算子卡死。必须用 Async I/O，让多个请求并发在途。
+
+另外维表会变。需要"关联当时那一版维度"时，要用 **temporal join** 按事件时间匹配维表版本，而不是关联维表的最新值——后者会让历史数据的重算结果和当初不一致。'''),
             ('## 二、实时与离线融合', '''
 - 实时链路持续写湖表 DWD/DWS，分钟级可见。
 - 离线任务按天重算同一张表，修正实时口径偏差。
@@ -234,7 +463,17 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 | Kafka → Iceberg | 结果不重复 | upsert 主键 + 快照提交 |
 
 > [!NOTE] 故障场景
-> 若在 Checkpoint 完成后、Kafka 事务提交前崩溃：恢复后 Flink 会识别未完成事务并回滚，重放数据后重新提交，避免重复。'''),
+> 若在 Checkpoint 完成后、Kafka 事务提交前崩溃：恢复后 Flink 会识别未完成事务并回滚，重放数据后重新提交，避免重复。
+
+''' + FIG_CRASH_POINTS + '''
+
+把崩溃时间点摆在时间轴上，三种情况的恢复动作各不相同，但结果一致：
+
+- **①** Checkpoint 都没完成：事务还没被确认，恢复时回滚掉即可，数据从上一次 Checkpoint 重放。
+- **②** Checkpoint 完成但事务未提交：Flink 按 Checkpoint id 找到这个"悬挂"事务，清理后重放并重新提交。
+- **③** 事务已提交：数据已对下游可见，恢复后不会再写一遍。
+
+支撑这三条的是同一个事实：**未提交的事务数据对下游始终不可见**。所以无论崩在哪，下游要么看到完整结果，要么什么也看不到。'''),
             ('## 三、验收方法', '''
 1. 正常运行写入一批数据，记录下游结果。
 2. 人为杀 TM 制造故障，等待恢复。
@@ -284,7 +523,13 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 2. **看趋势**：指标是突降还是缓慢劣化？突变多与发布/变更相关。
 3. **找最慢**：沿数据流找瓶颈算子，优先处理倾斜与 IO。
 4. **验证假设**：通过日志、Savepoint 回放、小流量复现验证。
-5. **先恢复后根因**：紧急时先回滚/扩容恢复服务，再查根因。'''),
+5. **先恢复后根因**：紧急时先回滚/扩容恢复服务，再查根因。
+
+''' + FIG_TROUBLESHOOT_FLOW + '''
+
+前四步有固定顺序，第五步可以插队：线上还在流血时，先回滚版本或扩容止血，别在故障现场纠结根因。
+
+但插队之后一定要真的回来查。**跳过根因的"恢复"只是把问题推迟**，同样的故障会在下次流量高峰原样复发，而且那时现场证据已经没了。复盘时除了问"为什么会出",还要问"为什么监控没提前发现"——后者往往才是真正要补的东西。'''),
             ('## 三、复盘模板', '''
 - **时间线**：什么时候发现、什么时候定位、什么时候恢复。
 - **影响面**：哪些数据、哪些用户、错误持续多久。

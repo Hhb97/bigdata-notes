@@ -24,6 +24,43 @@ summary: 实时数仓分层架构设计：ODS/DWD/DWS/ADS 与实时离线融合
 > 小维表广播或缓存查询；大维表走 temporal join 或异步 IO + 缓存，避免每条记录查库。
 
 <figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：小维表广播与大维表异步查询加缓存两种关联方式">
+<text class="th" x="380" y="30" text-anchor="middle">维表关联：小表广播，大表异步查 + 缓存</text>
+<rect class="bg" x="40" y="56" width="330" height="130" rx="10"/>
+<text class="th" x="205" y="76" text-anchor="middle">小维表（万级以内）</text>
+<rect class="b1" x="60" y="92" width="130" height="34" rx="7"/>
+<text class="ts" x="125" y="109" text-anchor="middle" dominant-baseline="middle">主流</text>
+<line class="la" x1="190" y1="109" x2="230" y2="109" marker-end="url(#arr-a)"/>
+<rect class="b2" x="230" y="92" width="120" height="34" rx="7"/>
+<text class="ts" x="290" y="109" text-anchor="middle" dominant-baseline="middle">本地副本</text>
+<text class="ts" x="205" y="146" text-anchor="middle">广播到每个子任务，内存里 join</text>
+<text class="ta" x="205" y="170" text-anchor="middle">零网络开销</text>
+<rect class="bg" x="390" y="56" width="330" height="130" rx="10"/>
+<text class="th" x="555" y="76" text-anchor="middle">大维表（千万级）</text>
+<rect class="b1" x="410" y="92" width="110" height="34" rx="7"/>
+<text class="ts" x="465" y="109" text-anchor="middle" dominant-baseline="middle">主流</text>
+<line class="la" x1="520" y1="109" x2="550" y2="109" marker-end="url(#arr-a)"/>
+<rect class="b4" x="550" y="92" width="70" height="34" rx="7"/>
+<text class="ts" x="585" y="109" text-anchor="middle" dominant-baseline="middle">缓存</text>
+<line class="la" x1="620" y1="109" x2="650" y2="109" marker-end="url(#arr-a)"/>
+<rect class="b5" x="650" y="92" width="60" height="34" rx="7"/>
+<text class="ts" x="680" y="109" text-anchor="middle" dominant-baseline="middle">DB</text>
+<text class="ts" x="555" y="146" text-anchor="middle">异步 IO 查库，结果进缓存</text>
+<text class="ta" x="555" y="170" text-anchor="middle">别用同步查，会卡住算子</text>
+<rect class="bg" x="40" y="196" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">同步查库是实时数仓最常见的性能杀手：每条记录一次 RTT</text>
+<text class="ts" x="380" y="234" text-anchor="middle" dominant-baseline="middle">维表有变更时还要考虑时效：temporal join 能按版本关联历史快照</text>
+</svg>
+<figcaption>图 2：维表多大，决定了它该被搬过来还是被查过去</figcaption>
+</figure>
+
+**维表多大，决定了它该被搬过来还是被查过去。** 万级以内的小表直接广播，每个子任务持有一份副本，关联就是一次内存查找；千万级的大表搬不动，只能异步查库并加缓存。
+
+这里最常见的性能杀手是**同步查库**：每条记录一次 RTT，哪怕只有 2ms，百万 QPS 下也直接把算子卡死。必须用 Async I/O，让多个请求并发在途。
+
+另外维表会变。需要"关联当时那一版维度"时，要用 **temporal join** 按事件时间匹配维表版本，而不是关联维表的最新值——后者会让历史数据的重算结果和当初不一致。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：实时数仓分层与数据流向">
 <rect class="b1" x="20" y="60" width="150" height="44" rx="9"/>
 <rect class="b2" x="195" y="60" width="150" height="44" rx="9"/>
