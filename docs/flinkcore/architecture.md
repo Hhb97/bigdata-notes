@@ -57,6 +57,53 @@ Flink 内部有清晰的图演化链路：
 > [!NOTE] 算子链
 > 上下游算子如果并行度相同、均为 one-to-one 转发、且没有被禁用链，就会被合并进同一个 Task，减少线程切换与网络序列化开销。
 
+<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 2：StreamGraph 到物理执行图的四层演化">
+<text class="th" x="380" y="30" text-anchor="middle">四层图：代码怎么变成分布式任务</text>
+<text class="ts" x="40" y="71" dominant-baseline="middle">StreamGraph</text>
+<rect class="b1" x="150" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="205" y="71" text-anchor="middle" dominant-baseline="middle">Source</text>
+<line class="l" x1="260" y1="71" x2="275" y2="71" marker-end="url(#arr)"/>
+<rect class="b1" x="275" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="330" y="71" text-anchor="middle" dominant-baseline="middle">map</text>
+<line class="l" x1="385" y1="71" x2="400" y2="71" marker-end="url(#arr)"/>
+<rect class="b1" x="400" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="455" y="71" text-anchor="middle" dominant-baseline="middle">keyBy</text>
+<line class="l" x1="510" y1="71" x2="525" y2="71" marker-end="url(#arr)"/>
+<rect class="b1" x="525" y="56" width="110" height="30" rx="7"/>
+<text class="ts" x="580" y="71" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ta" x="650" y="71" dominant-baseline="middle">原始 DAG</text>
+<text class="ts" x="40" y="121" dominant-baseline="middle">JobGraph</text>
+<rect class="b2" x="150" y="106" width="235" height="30" rx="7"/>
+<text class="ts" x="267" y="121" text-anchor="middle" dominant-baseline="middle">Source → map（算子链合并）</text>
+<line class="l" x1="385" y1="121" x2="400" y2="121" marker-end="url(#arr)"/>
+<rect class="b2" x="400" y="106" width="110" height="30" rx="7"/>
+<text class="ts" x="455" y="121" text-anchor="middle" dominant-baseline="middle">keyBy</text>
+<line class="l" x1="510" y1="121" x2="525" y2="121" marker-end="url(#arr)"/>
+<rect class="b2" x="525" y="106" width="110" height="30" rx="7"/>
+<text class="ts" x="580" y="121" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ta" x="650" y="121" dominant-baseline="middle">提交单位</text>
+<text class="ts" x="40" y="171" dominant-baseline="middle">ExecutionGraph</text>
+<rect class="b3" x="150" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="205" y="171" text-anchor="middle" dominant-baseline="middle">链-1</text>
+<rect class="b3" x="275" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="330" y="171" text-anchor="middle" dominant-baseline="middle">链-2</text>
+<rect class="b3" x="400" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="455" y="171" text-anchor="middle" dominant-baseline="middle">keyBy-1</text>
+<rect class="b3" x="525" y="156" width="110" height="30" rx="7"/>
+<text class="ts" x="580" y="171" text-anchor="middle" dominant-baseline="middle">keyBy-2</text>
+<text class="ta" x="650" y="171" dominant-baseline="middle">按并行度展开</text>
+<rect class="bg" x="40" y="200" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="218" text-anchor="middle" dominant-baseline="middle">并行度 2 时，每个算子展开成 2 个子任务；keyBy 处产生全连接 shuffle</text>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">物理执行图是它在 TM 上的实际部署，Flink 不再单独呈现</text>
+</svg>
+<figcaption>图 2：算子链在第二层合并，并行化在第三层展开</figcaption>
+</figure>
+
+每一层只做一件事：第二层做**算子链合并**（把能本地转发的算子打包），第三层做**并行化展开**（按并行度把每个算子变成 N 个子任务）。
+
+物理执行图不是一个独立的数据结构，它是 ExecutionGraph 在 TaskManager 上的实际部署形态，Flink 内部并不单独构造它。
+
 ## 三、Slot 共享与资源计算
 
 一个 TM 的 slot 数代表它能并行执行的子任务槽位。开启 slot sharing（默认）后，不同算子的子任务可以共享同一个 slot，使集群资源利用率更高。

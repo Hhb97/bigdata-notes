@@ -22,6 +22,44 @@ summary: Flink 窗口、触发器与允许延迟：滚动/滑动/会话窗口与
 **全局窗口（GlobalWindow）**需要自定义触发器才会输出，是 CEP 等场景的基础。
 
 <figure class="fig">
+<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 2：滚动、滑动与会话窗口对同一条流的不同切分">
+<text class="th" x="380" y="30" text-anchor="middle">同一条流，三种窗口切出来的桶不一样</text>
+<text class="ts" x="40" y="66" dominant-baseline="middle">滚动 5min</text>
+<rect class="b1" x="150" y="52" width="140" height="28" rx="7"/>
+<text class="ts" x="220" y="66" text-anchor="middle" dominant-baseline="middle">[0,5)</text>
+<rect class="b1" x="295" y="52" width="140" height="28" rx="7"/>
+<text class="ts" x="365" y="66" text-anchor="middle" dominant-baseline="middle">[5,10)</text>
+<rect class="b1" x="440" y="52" width="140" height="28" rx="7"/>
+<text class="ts" x="510" y="66" text-anchor="middle" dominant-baseline="middle">[10,15)</text>
+<text class="ts" x="595" y="66" dominant-baseline="middle">不重叠，元素只属一个</text>
+<text class="ts" x="40" y="131" dominant-baseline="middle">滑动 5/1min</text>
+<rect class="b3" x="150" y="96" width="140" height="22" rx="6"/>
+<text class="ts" x="220" y="107" text-anchor="middle" dominant-baseline="middle">[0,5)</text>
+<rect class="b3" x="208" y="120" width="140" height="22" rx="6"/>
+<text class="ts" x="278" y="131" text-anchor="middle" dominant-baseline="middle">[2,7)</text>
+<rect class="b3" x="266" y="144" width="140" height="22" rx="6"/>
+<text class="ts" x="336" y="155" text-anchor="middle" dominant-baseline="middle">[4,9)</text>
+<text class="ts" x="440" y="131" dominant-baseline="middle">重叠，一个元素属多个窗口</text>
+<text class="ts" x="40" y="197" dominant-baseline="middle">会话 gap=2min</text>
+<rect class="b5" x="150" y="182" width="120" height="30" rx="7"/>
+<text class="ts" x="210" y="197" text-anchor="middle" dominant-baseline="middle">会话 A</text>
+<text class="ts" x="305" y="178" text-anchor="middle">gap</text>
+<line class="ld" x1="275" y1="197" x2="335" y2="197"/>
+<rect class="b5" x="340" y="182" width="170" height="30" rx="7"/>
+<text class="ts" x="425" y="197" text-anchor="middle" dominant-baseline="middle">会话 B</text>
+<text class="ts" x="530" y="197" dominant-baseline="middle">长度由活跃间隔决定</text>
+<rect class="bg" x="40" y="222" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">滑动步长越小，窗口数越多——计算量与重叠度成正比</text>
+<text class="ts" x="380" y="260" text-anchor="middle" dominant-baseline="middle">会话窗口长度不固定，状态何时清理取决于数据，容量更难预估</text>
+</svg>
+<figcaption>图 2：滑动窗口的那三条错开的条，就是"一个元素属于多个窗口"</figcaption>
+</figure>
+
+图里滑动窗口那三条错开的条，就是「一个元素属于多个窗口」的直观样子：窗口长度 5 分钟、步长 1 分钟时，每条数据会被放进 5 个窗口，计算量和状态都是滚动窗口的 5 倍。
+
+会话窗口的麻烦在于**长度由数据决定**：一个一直活跃的用户，会话可能持续数小时不关闭，状态也就一直留着。做容量评估时要按最坏情况估，不能按平均会话长度。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：窗口计算的四个组件">
 <rect class="b1" x="20" y="60" width="140" height="40" rx="9"/>
 <rect class="b2" x="185" y="60" width="140" height="40" rx="9"/>

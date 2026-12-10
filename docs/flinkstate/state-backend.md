@@ -55,6 +55,36 @@ Keyed State 的常见数据结构：`ValueState`、`ListState`、`MapState`、`R
 > [!TIP] 选择线索
 > 状态小、追求低延迟 → HashMap；状态大（GB~TB）、可接受稍高访问延迟 → RocksDB。Flink 1.15+ 默认使用 EmbeddedRocksDB。
 
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：HashMap 与 RocksDB 两种状态后端的存放位置对比">
+<text class="th" x="380" y="30" text-anchor="middle">状态放哪：堆内对象 vs 堆外本地 DB</text>
+<rect class="bg" x="40" y="56" width="330" height="140" rx="10"/>
+<text class="th" x="205" y="78" text-anchor="middle">HashMap</text>
+<rect class="b1" x="60" y="92" width="290" height="34" rx="7"/>
+<text class="ts" x="205" y="109" text-anchor="middle" dominant-baseline="middle">TaskManager JVM 堆内存</text>
+<rect class="b2" x="60" y="134" width="290" height="34" rx="7"/>
+<text class="ts" x="205" y="151" text-anchor="middle" dominant-baseline="middle">Java 对象，直接读写</text>
+<text class="ta" x="205" y="182" text-anchor="middle">快，但受堆大小限制</text>
+<rect class="bg" x="390" y="56" width="330" height="140" rx="10"/>
+<text class="th" x="555" y="78" text-anchor="middle">RocksDB</text>
+<rect class="b3" x="410" y="92" width="290" height="34" rx="7"/>
+<text class="ts" x="555" y="109" text-anchor="middle" dominant-baseline="middle">TM 本地磁盘（堆外）</text>
+<rect class="b4" x="410" y="134" width="290" height="34" rx="7"/>
+<text class="ts" x="555" y="151" text-anchor="middle" dominant-baseline="middle">序列化字节，需反序列化</text>
+<text class="ta" x="555" y="182" text-anchor="middle">慢些，但能到 TB 级</text>
+<rect class="bg" x="40" y="206" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">RocksDB 支持增量 Checkpoint：只传本次新增的 SST 文件，大状态恢复快得多</text>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">常见误配：按堆内存给 RocksDB 作业配资源，忽略了它主要吃磁盘和堆外内存</text>
+</svg>
+<figcaption>图 2：选后端不是选"快慢"，是选状态能长到多大</figcaption>
+</figure>
+
+两者的根本差别是**状态以什么形式存在**：HashMap 里是活的 Java 对象，读写就是一次引用访问；RocksDB 里是序列化后的字节，每次读写都要经过序列化/反序列化和一次本地磁盘访问。
+
+这也带来一个容易配错的地方：RocksDB 作业的状态**不占堆内存**，主要消耗的是本地磁盘和堆外内存。按堆大小来估算资源，往往会把 TM 堆配得过大、本地盘配得过小。
+
+RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增的 SST 文件。状态到了几百 GB 时，这个差别决定了快照能不能在间隔内完成。
+
 ## 三、状态 TTL 与清理
 
 无限增长的状态最终会撑爆存储。TTL（Time To Live）让状态在一段时间未访问后自动过期：

@@ -2,6 +2,127 @@
 """状态与容错：状态后端、Checkpoint、Exactly-Once、Savepoint，共 4 篇。"""
 from pagegen import write, fig
 
+# 页内第二张图：手写 SVG（pagegen.fig 只支持单行方块流程图）。
+# 注意 <figure> 内部不能有空行，check.py 会校验。
+FIG_STATE_BACKEND = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：HashMap 与 RocksDB 两种状态后端的存放位置对比">
+<text class="th" x="380" y="30" text-anchor="middle">状态放哪：堆内对象 vs 堆外本地 DB</text>
+<rect class="bg" x="40" y="56" width="330" height="140" rx="10"/>
+<text class="th" x="205" y="78" text-anchor="middle">HashMap</text>
+<rect class="b1" x="60" y="92" width="290" height="34" rx="7"/>
+<text class="ts" x="205" y="109" text-anchor="middle" dominant-baseline="middle">TaskManager JVM 堆内存</text>
+<rect class="b2" x="60" y="134" width="290" height="34" rx="7"/>
+<text class="ts" x="205" y="151" text-anchor="middle" dominant-baseline="middle">Java 对象，直接读写</text>
+<text class="ta" x="205" y="182" text-anchor="middle">快，但受堆大小限制</text>
+<rect class="bg" x="390" y="56" width="330" height="140" rx="10"/>
+<text class="th" x="555" y="78" text-anchor="middle">RocksDB</text>
+<rect class="b3" x="410" y="92" width="290" height="34" rx="7"/>
+<text class="ts" x="555" y="109" text-anchor="middle" dominant-baseline="middle">TM 本地磁盘（堆外）</text>
+<rect class="b4" x="410" y="134" width="290" height="34" rx="7"/>
+<text class="ts" x="555" y="151" text-anchor="middle" dominant-baseline="middle">序列化字节，需反序列化</text>
+<text class="ta" x="555" y="182" text-anchor="middle">慢些，但能到 TB 级</text>
+<rect class="bg" x="40" y="206" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">RocksDB 支持增量 Checkpoint：只传本次新增的 SST 文件，大状态恢复快得多</text>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">常见误配：按堆内存给 RocksDB 作业配资源，忽略了它主要吃磁盘和堆外内存</text>
+</svg>
+<figcaption>图 2：选后端不是选"快慢"，是选状态能长到多大</figcaption>
+</figure>'''
+
+FIG_BARRIER_ALIGN = '''<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 2：对齐与非对齐 Checkpoint 在多输入通道下的差别">
+<text class="th" x="380" y="30" text-anchor="middle">Barrier 对齐：先到的通道要等</text>
+<text class="ts" x="40" y="105" dominant-baseline="middle">对齐</text>
+<rect class="b1" x="90" y="76" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="90" text-anchor="middle" dominant-baseline="middle">输入1 Barrier 到</text>
+<rect class="b4" x="90" y="110" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="124" text-anchor="middle" dominant-baseline="middle">输入2 还没到</text>
+<line class="la" x1="220" y1="90" x2="270" y2="96" marker-end="url(#arr-a)"/>
+<line class="la" x1="220" y1="124" x2="270" y2="110" marker-end="url(#arr-a)"/>
+<rect class="b2" x="270" y="83" width="140" height="38" rx="7"/>
+<text class="ts" x="340" y="102" text-anchor="middle" dominant-baseline="middle">阻塞输入1，等齐</text>
+<line class="la" x1="410" y1="102" x2="450" y2="102" marker-end="url(#arr-a)"/>
+<rect class="b3" x="450" y="83" width="130" height="38" rx="7"/>
+<text class="ts" x="515" y="102" text-anchor="middle" dominant-baseline="middle">快照</text>
+<text class="ta" x="600" y="95" dominant-baseline="middle">状态小</text>
+<text class="ts" x="600" y="113" dominant-baseline="middle">反压时等很久</text>
+<text class="ts" x="40" y="175" dominant-baseline="middle">非对齐</text>
+<rect class="b1" x="90" y="146" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="160" text-anchor="middle" dominant-baseline="middle">输入1 Barrier 到</text>
+<rect class="b4" x="90" y="180" width="130" height="28" rx="6"/>
+<text class="ts" x="155" y="194" text-anchor="middle" dominant-baseline="middle">输入2 还没到</text>
+<line class="la" x1="220" y1="160" x2="270" y2="166" marker-end="url(#arr-a)"/>
+<line class="la" x1="220" y1="194" x2="270" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b5" x="270" y="153" width="140" height="38" rx="7"/>
+<text class="ts" x="340" y="172" text-anchor="middle" dominant-baseline="middle">缓存在途数据</text>
+<line class="la" x1="410" y1="172" x2="450" y2="172" marker-end="url(#arr-a)"/>
+<rect class="b3" x="450" y="153" width="130" height="38" rx="7"/>
+<text class="ts" x="515" y="172" text-anchor="middle" dominant-baseline="middle">立刻快照</text>
+<text class="ta" x="600" y="165" dominant-baseline="middle">反压下更快</text>
+<text class="ts" x="600" y="183" dominant-baseline="middle">状态含缓存，更大</text>
+<rect class="bg" x="40" y="216" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">对齐让快照只含「算子状态」；非对齐把「在途数据」也存进快照</text>
+<text class="ts" x="380" y="250" text-anchor="middle" dominant-baseline="middle">所以反压严重时开非对齐能让 Checkpoint 成功，代价是快照变大、恢复变慢</text>
+</svg>
+<figcaption>图 2：非对齐不是"更好"，是用快照体积换完成率</figcaption>
+</figure>'''
+
+FIG_E2E_CHAIN = '''<figure class="fig">
+<svg viewBox="0 0 760 215" class="dg" role="img" aria-label="图 2：端到端精确一次需要 Source、Flink、Sink 三段同时成立">
+<text class="th" x="380" y="30" text-anchor="middle">端到端精确一次：三段都成立才成立</text>
+<rect class="b1" x="40" y="60" width="200" height="80" rx="9"/>
+<text class="th" x="140" y="84" text-anchor="middle">① Source</text>
+<text class="ts" x="140" y="108" text-anchor="middle" dominant-baseline="middle">可重放</text>
+<text class="ts" x="140" y="128" text-anchor="middle" dominant-baseline="middle">Kafka offset 可回退</text>
+<line class="la" x1="240" y1="100" x2="280" y2="100" marker-end="url(#arr-a)"/>
+<rect class="b2" x="280" y="60" width="200" height="80" rx="9"/>
+<text class="th" x="380" y="84" text-anchor="middle">② Flink</text>
+<text class="ts" x="380" y="108" text-anchor="middle" dominant-baseline="middle">状态一致</text>
+<text class="ts" x="380" y="128" text-anchor="middle" dominant-baseline="middle">Checkpoint + Barrier</text>
+<line class="la" x1="480" y1="100" x2="520" y2="100" marker-end="url(#arr-a)"/>
+<rect class="b3" x="520" y="60" width="200" height="80" rx="9"/>
+<text class="th" x="620" y="84" text-anchor="middle">③ Sink</text>
+<text class="ts" x="620" y="108" text-anchor="middle" dominant-baseline="middle">写入不重复</text>
+<text class="ts" x="620" y="128" text-anchor="middle" dominant-baseline="middle">2PC 或幂等 upsert</text>
+<rect class="bg" x="40" y="156" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="174" text-anchor="middle" dominant-baseline="middle">任何一段缺失，端到端都不成立——最常见的是 Sink 没做事务或幂等</text>
+<text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">说「Flink 支持 Exactly-Once」时，一定要说清是哪一段</text>
+</svg>
+<figcaption>图 2：这是一条链，不是一个开关</figcaption>
+</figure>'''
+
+FIG_SAVEPOINT_UPGRADE = '''<figure class="fig">
+<svg viewBox="0 0 760 220" class="dg" role="img" aria-label="图 2：用 Savepoint 做版本升级与回退的流程">
+<text class="th" x="380" y="30" text-anchor="middle">版本升级：Savepoint 是唯一安全的回退点</text>
+<rect class="b1" x="30" y="62" width="130" height="44" rx="9"/>
+<text class="tb" x="95" y="78" text-anchor="middle" dominant-baseline="middle">① 停止作业</text>
+<text class="ts" x="95" y="96" text-anchor="middle" dominant-baseline="middle">带 Savepoint</text>
+<line class="l" x1="160" y1="84" x2="185" y2="84" marker-end="url(#arr)"/>
+<rect class="b2" x="185" y="62" width="130" height="44" rx="9"/>
+<text class="tb" x="250" y="78" text-anchor="middle" dominant-baseline="middle">② 改代码</text>
+<text class="ts" x="250" y="96" text-anchor="middle" dominant-baseline="middle">保留 UID</text>
+<line class="l" x1="315" y1="84" x2="340" y2="84" marker-end="url(#arr)"/>
+<rect class="b3" x="340" y="62" width="130" height="44" rx="9"/>
+<text class="tb" x="405" y="78" text-anchor="middle" dominant-baseline="middle">③ 从 SP 启动</text>
+<text class="ts" x="405" y="96" text-anchor="middle" dominant-baseline="middle">按 UID 匹配状态</text>
+<line class="l" x1="470" y1="84" x2="495" y2="84" marker-end="url(#arr)"/>
+<rect class="b5" x="495" y="62" width="110" height="44" rx="9"/>
+<text class="tb" x="550" y="78" text-anchor="middle" dominant-baseline="middle">④ 验证</text>
+<text class="ts" x="550" y="96" text-anchor="middle" dominant-baseline="middle">看指标</text>
+<line class="l" x1="605" y1="84" x2="630" y2="84" marker-end="url(#arr)"/>
+<rect class="b4" x="630" y="62" width="100" height="44" rx="9"/>
+<text class="tb" x="680" y="78" text-anchor="middle" dominant-baseline="middle">⑤ 清理</text>
+<text class="ts" x="680" y="96" text-anchor="middle" dominant-baseline="middle">删旧 SP</text>
+<line class="ld" x1="550" y1="110" x2="550" y2="134"/>
+<line class="ld" x1="550" y1="134" x2="95" y2="134"/>
+<line class="la" x1="95" y1="134" x2="95" y2="112" marker-end="url(#arr-a)"/>
+<text class="ts" x="322" y="148" text-anchor="middle">失败就用同一个 Savepoint 回滚到旧版本</text>
+<rect class="bg" x="40" y="162" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="180" text-anchor="middle" dominant-baseline="middle">没设 UID 时 Flink 按算子位置自动生成，改一行代码就可能错配整个状态</text>
+<text class="ts" x="380" y="200" text-anchor="middle" dominant-baseline="middle">--allowNonRestoredState 能跳过不匹配的状态，但那等于默默丢掉它们</text>
+</svg>
+<figcaption>图 2：升级能不能回退，取决于升级前那一步做没做</figcaption>
+</figure>'''
+
 def gen():
     write(
         'flinkstate/state-backend', '深入', ['Flink', '状态', 'StateBackend', 'RocksDB'],
@@ -27,7 +148,15 @@ Keyed State 的常见数据结构：`ValueState`、`ListState`、`MapState`、`R
 | EmbeddedRocksDB（新版本） | 本地 DB | 中等 | 大 | 增量 Checkpoint |
 
 > [!TIP] 选择线索
-> 状态小、追求低延迟 → HashMap；状态大（GB~TB）、可接受稍高访问延迟 → RocksDB。Flink 1.15+ 默认使用 EmbeddedRocksDB。'''),
+> 状态小、追求低延迟 → HashMap；状态大（GB~TB）、可接受稍高访问延迟 → RocksDB。Flink 1.15+ 默认使用 EmbeddedRocksDB。
+
+''' + FIG_STATE_BACKEND + '''
+
+两者的根本差别是**状态以什么形式存在**：HashMap 里是活的 Java 对象，读写就是一次引用访问；RocksDB 里是序列化后的字节，每次读写都要经过序列化/反序列化和一次本地磁盘访问。
+
+这也带来一个容易配错的地方：RocksDB 作业的状态**不占堆内存**，主要消耗的是本地磁盘和堆外内存。按堆大小来估算资源，往往会把 TM 堆配得过大、本地盘配得过小。
+
+RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增的 SST 文件。状态到了几百 GB 时，这个差别决定了快照能不能在间隔内完成。'''),
             ('## 三、状态 TTL 与清理', '''
 无限增长的状态最终会撑爆存储。TTL（Time To Live）让状态在一段时间未访问后自动过期：
 
@@ -79,7 +208,16 @@ Keyed State 的常见数据结构：`ValueState`、`ListState`、`MapState`、`R
 | --- | --- | --- | --- |
 | 对齐 Exactly-Once | 等多输入 Barrier 全部到达 | 状态小、语义强 | 反压时对齐时间长 |
 | 非对齐 Exactly-Once | 缓存先到通道的数据，不等齐 | 反压下更快完成 | 状态包含缓存数据，体积大 |
-| At-Least-Once | 不等齐，可能重复处理 | 最快 | 可能重复，不能保证精确一次'''),
+| At-Least-Once | 不等齐，可能重复处理 | 最快 | 可能重复，不能保证精确一次 |
+
+''' + FIG_BARRIER_ALIGN + '''
+
+对齐的代价出现在**反压**时：某个输入通道变慢，Barrier 迟迟不到，先到的通道就一直被阻塞，Checkpoint 时间被拉长甚至超时失败。
+
+非对齐的做法是不等了——把「已经越过 Barrier 但还没处理」的在途数据一并存进快照。快照因此变大、恢复变慢，但能在反压下顺利完成。
+
+> [!TIP] 什么时候开非对齐
+> 反压导致 Checkpoint 频繁超时，且已经确认瓶颈短期内解决不了时再开。它治的是「快照做不完」，不治反压本身。'''),
             ('## 三、关键参数与失败处理', '''
 - `checkpointInterval`：太短开销大，太长恢复慢；通常几十秒到几分钟。
 - `checkpointTimeout`：超时未完成的 Checkpoint 被丢弃。
@@ -126,7 +264,17 @@ Keyed State 的常见数据结构：`ValueState`、`ListState`、`MapState`、`R
 | 端到端 | Source → Flink → Sink | 2PC 或幂等写入 |
 | 读取侧 | 下游看到的数据 | 事务可见性 / 幂等覆盖 |
 
-只说「Flink 支持 Exactly-Once」是不完整的，必须说明**哪个环节**。'''),
+只说「Flink 支持 Exactly-Once」是不完整的，必须说明**哪个环节**。
+
+''' + FIG_E2E_CHAIN + '''
+
+这是一条链，不是一个开关。三段各自要满足的条件不同：
+
+- **Source 可重放**：恢复时能从指定位置重新读取，Kafka 的 offset 回退是典型实现；读完就丢的 Source（如普通 socket）做不到。
+- **Flink 状态一致**：靠 Checkpoint + Barrier，这一段是 Flink 自己负责的。
+- **Sink 不重复**：靠两阶段提交或幂等写入，需要下游存储配合。
+
+实践中最常缺的是第三段——Flink 侧配了 Exactly-Once，Sink 却是普通的 append 写入，恢复后照样产生重复。'''),
             ('## 二、两阶段提交流程', '''
 以 Kafka Sink 为例：
 
@@ -134,8 +282,8 @@ Keyed State 的常见数据结构：`ValueState`、`ListState`、`MapState`、`R
 2. **Checkpoint 完成**：JM 确认快照成功后，通知 Sink 提交事务。
 3. **提交**：事务提交，数据对下游可见；失败则回滚未提交事务。
 
-> [!NOTE] 为什么会镜像重复
-> 恢复时从 Checkpoint 之后重放，旧事务可能已写入但未提交；Flink 用 Checkpoint id 识别并清理未完成事务，避免悬挂。'''),
+> [!NOTE] 为什么重放不会产生重复
+> 恢复时从 Checkpoint 之后重放，旧事务可能已写入但未提交；Flink 用 Checkpoint id 识别并清理这些未完成事务，未提交的数据对下游始终不可见，因此不会重复。'''),
             ('## 三、两种实现路径对比', '''
 | 方式 | 原理 | 适用下游 | 代价 |
 | --- | --- | --- | --- |
@@ -185,7 +333,13 @@ Keyed State 的常见数据结构：`ValueState`、`ListState`、`MapState`、`R
 | 恢复后 | 作业继续 | 可从新版本启动 |
 
 > [!TIP] 实践建议
-> 每次版本升级、并行度调整前先手动做 Savepoint，升级失败可回滚到原版本与状态。'''),
+> 每次版本升级、并行度调整前先手动做 Savepoint，升级失败可回滚到原版本与状态。
+
+''' + FIG_SAVEPOINT_UPGRADE + '''
+
+关键在于**第一步**：升级前那次 `stop-with-savepoint` 决定了后面还有没有退路。省掉它，新版本一旦有问题，旧状态就找不回来了——Checkpoint 虽然也在，但它会被自动清理，格式也不保证跨版本可读。
+
+验证通过之前不要删旧 Savepoint；它是整个升级流程里唯一的回滚凭据。'''),
             ('## 二、状态兼容性', '''
 从 Savepoint 恢复时，Flink 按算子 UID 匹配状态。因此：
 
