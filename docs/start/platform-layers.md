@@ -57,11 +57,49 @@ summary: 大数据平台的分层架构：采集、存储、计算、服务与�
 
 典型离线链路：业务库 → 定时同步 → 数据湖 → Spark 批处理 → 汇总表 → 报表。
 
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：平台里的数据流与控制流方向与目标各不相同">
+<text class="th" x="380" y="30" text-anchor="middle">两条流方向不同，设计目标也不同</text>
+<text class="ts" x="40" y="79" dominant-baseline="middle">数据流</text>
+<rect class="b1" x="110" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="170" y="79" text-anchor="middle" dominant-baseline="middle">采集</text>
+<line class="l" x1="230" y1="79" x2="255" y2="79" marker-end="url(#arr)"/>
+<rect class="b2" x="255" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="315" y="79" text-anchor="middle" dominant-baseline="middle">存储</text>
+<line class="l" x1="375" y1="79" x2="400" y2="79" marker-end="url(#arr)"/>
+<rect class="b3" x="400" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="460" y="79" text-anchor="middle" dominant-baseline="middle">计算</text>
+<line class="l" x1="520" y1="79" x2="545" y2="79" marker-end="url(#arr)"/>
+<rect class="b5" x="545" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="605" y="79" text-anchor="middle" dominant-baseline="middle">服务</text>
+<text class="ta" x="680" y="79" dominant-baseline="middle">求吞吐</text>
+<line class="la" x1="195" y1="142" x2="195" y2="100" marker-end="url(#arr-a)"/>
+<line class="la" x1="385" y1="142" x2="385" y2="100" marker-end="url(#arr-a)"/>
+<line class="la" x1="575" y1="142" x2="575" y2="100" marker-end="url(#arr-a)"/>
+<text class="ts" x="40" y="159" dominant-baseline="middle">控制流</text>
+<rect class="b4" x="110" y="142" width="170" height="34" rx="7"/>
+<text class="ts" x="195" y="159" text-anchor="middle" dominant-baseline="middle">调度：Airflow</text>
+<rect class="b4" x="300" y="142" width="170" height="34" rx="7"/>
+<text class="ts" x="385" y="159" text-anchor="middle" dominant-baseline="middle">元数据：Metastore</text>
+<rect class="b4" x="490" y="142" width="170" height="34" rx="7"/>
+<text class="ts" x="575" y="159" text-anchor="middle" dominant-baseline="middle">权限：Ranger</text>
+<text class="ta" x="680" y="159" dominant-baseline="middle">求准确</text>
+<rect class="bg" x="40" y="192" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="210" text-anchor="middle" dominant-baseline="middle">数据流追求吞吐与低延迟，控制流追求准确与可审计</text>
+<text class="ts" x="380" y="230" text-anchor="middle" dominant-baseline="middle">把两者分开设计，调度抖动才不会直接变成数据延迟</text>
+</svg>
+<figcaption>图 2：横着走的是数据，竖着管的是控制</figcaption>
+</figure>
+
+两条流的**方向和目标都不一样**：数据流横着走，追求吞吐和低延迟；控制流竖着管，追求准确和可审计。
+
+分开设计的好处在故障时最明显：调度系统抖一下，不该直接变成数据延迟；元数据服务挂了，不该让正在跑的作业停下来。反过来，把血缘采集塞进数据链路的同步路径里，就是在用数据的 SLA 去担保治理的可用性。
+
 ## 三、为什么需要治理层
 
 没有治理的平台会退化为「数据沼泽」：表没人知道含义、字段改了没人通知、出了错无法追溯来源。治理层提供：
 
-- **元数据**：表结构、 Owner、更新时间，让人能找到数据。
+- **元数据**：表结构、Owner、更新时间，让人能找到数据。
 - **血缘**：一张报表由哪些上游表计算而来，改字段时能评估影响面。
 - **质量**：空值率、唯一性、波动检测，在错误数据扩散前拦截。
 - **权限**：谁能读哪些数据，满足合规要求。

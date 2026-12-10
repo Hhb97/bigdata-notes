@@ -50,6 +50,46 @@ summary: 从批处理到流处理：为什么需要 Flink，Lambda 架构的痛�
 
 痛点非常明确：**同样的业务逻辑要写两遍**（流一遍批一遍），两套代码的口径、Bug、升级节奏都不同，线上经常出现「实时大屏和离线报表不是一个数」。这正是流批一体要解决的问题。
 
+<figure class="fig">
+<svg viewBox="0 0 760 270" class="dg" role="img" aria-label="图 2：Lambda 的双链路与 Kappa 的单链路对比">
+<text class="th" x="380" y="30" text-anchor="middle">Lambda 两套代码，Kappa 一套</text>
+<text class="ts" x="40" y="82" dominant-baseline="middle">Lambda</text>
+<rect class="b1" x="110" y="66" width="120" height="32" rx="7"/>
+<text class="ts" x="170" y="82" text-anchor="middle" dominant-baseline="middle">数据源</text>
+<line class="la" x1="230" y1="76" x2="260" y2="68" marker-end="url(#arr-a)"/>
+<rect class="b2" x="260" y="52" width="160" height="32" rx="7"/>
+<text class="ts" x="340" y="68" text-anchor="middle" dominant-baseline="middle">速度层（流）</text>
+<line class="la" x1="230" y1="88" x2="260" y2="104" marker-end="url(#arr-a)"/>
+<rect class="b3" x="260" y="88" width="160" height="32" rx="7"/>
+<text class="ts" x="340" y="104" text-anchor="middle" dominant-baseline="middle">批次层（批）</text>
+<line class="la" x1="420" y1="68" x2="460" y2="78" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="104" x2="460" y2="90" marker-end="url(#arr-a)"/>
+<rect class="b5" x="460" y="66" width="150" height="32" rx="7"/>
+<text class="ts" x="535" y="82" text-anchor="middle" dominant-baseline="middle">服务层合并</text>
+<text class="ts" x="630" y="82" dominant-baseline="middle">同一逻辑写两遍</text>
+<line class="ld" x1="40" y1="134" x2="720" y2="134"/>
+<text class="ts" x="40" y="180" dominant-baseline="middle">Kappa</text>
+<rect class="b1" x="110" y="164" width="120" height="32" rx="7"/>
+<text class="ts" x="170" y="180" text-anchor="middle" dominant-baseline="middle">数据源</text>
+<line class="la" x1="230" y1="180" x2="260" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b2" x="260" y="164" width="200" height="32" rx="7"/>
+<text class="ts" x="360" y="180" text-anchor="middle" dominant-baseline="middle">一套流处理（可重放）</text>
+<line class="la" x1="460" y1="180" x2="490" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b5" x="490" y="164" width="150" height="32" rx="7"/>
+<text class="ts" x="565" y="180" text-anchor="middle" dominant-baseline="middle">统一结果</text>
+<text class="ts" x="655" y="180" dominant-baseline="middle">一份逻辑</text>
+<text class="ts" x="380" y="212" text-anchor="middle">历史数据靠从 Kafka / 湖表重放，走同一套代码</text>
+<rect class="bg" x="40" y="226" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="242" text-anchor="middle" dominant-baseline="middle">Lambda 的痛点不是慢，是「实时大屏和离线报表对不上数」</text>
+<text class="ts" x="380" y="260" text-anchor="middle" dominant-baseline="middle">两套代码的口径、Bug 和升级节奏都会慢慢分叉</text>
+</svg>
+<figcaption>图 2：少掉的那条链路，省的不是机器，是对账的工夫</figcaption>
+</figure>
+
+Lambda 真正的成本不在多一套机器，而在**多一套需要持续对齐的逻辑**。两边的口径一开始可能一致，但只要有一次需求变更只改了其中一边，数字就开始分叉，而且往往是业务方先发现。
+
+Kappa 的思路是去掉批次层：历史数据靠从 Kafka 或湖表**重放**，走的是和实时完全相同的那套代码。前提是数据源可回放、作业可重放到任意位点——这也是 Kafka 的 `retention.ms` 和湖表的时间旅行能力在架构上的意义。
+
 ## 三、为什么是 Flink
 
 Flink 把数据看成**无界流**（实时）与**有界流**（批），用同一套运行时处理。关键能力：

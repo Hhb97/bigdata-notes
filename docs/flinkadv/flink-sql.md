@@ -23,6 +23,39 @@ summary: Flink SQL 与 Table API：动态表、连续查询、CDC 与维表关�
 > 聚合结果往往是更新流（如 UV 变化），下游 Sink 必须支持 upsert（如 Kafka upsert、JDBC upsert、主键表），否则会出现重复记录。
 
 <figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：聚合查询的输出是带撤回的更新流">
+<text class="th" x="380" y="30" text-anchor="middle">聚合结果是更新流，不是追加流</text>
+<text class="ts" x="40" y="74" dominant-baseline="middle">输入</text>
+<rect class="b1" x="110" y="58" width="130" height="30" rx="7"/>
+<text class="tm" x="175" y="74" text-anchor="middle" dominant-baseline="middle">(A, 1)</text>
+<rect class="b1" x="255" y="58" width="130" height="30" rx="7"/>
+<text class="tm" x="320" y="74" text-anchor="middle" dominant-baseline="middle">(B, 1)</text>
+<rect class="b1" x="400" y="58" width="130" height="30" rx="7"/>
+<text class="tm" x="465" y="74" text-anchor="middle" dominant-baseline="middle">(A, 1)</text>
+<text class="ts" x="560" y="74" dominant-baseline="middle">三条明细</text>
+<text class="ts" x="40" y="134" dominant-baseline="middle">输出</text>
+<rect class="b2" x="110" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="175" y="134" text-anchor="middle" dominant-baseline="middle">+I (A, 1)</text>
+<rect class="b2" x="255" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="320" y="134" text-anchor="middle" dominant-baseline="middle">+I (B, 1)</text>
+<rect class="b4" x="400" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="465" y="134" text-anchor="middle" dominant-baseline="middle">-U (A, 1)</text>
+<rect class="b4" x="545" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="610" y="134" text-anchor="middle" dominant-baseline="middle">+U (A, 2)</text>
+<text class="ts" x="690" y="134" dominant-baseline="middle">4 条</text>
+<text class="ts" x="380" y="168" text-anchor="middle">A 的计数从 1 变成 2，要先撤回旧值再发新值</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">所以 Sink 必须支持 upsert（有主键），否则 -U/+U 会变成两条重复记录</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">判断方法：查询里有没有聚合或去重——有，输出就是 changelog</text>
+</svg>
+<figcaption>图 2：三条输入变成四条输出，多出来的那条是撤回</figcaption>
+</figure>
+
+图里三条输入变成了四条输出，多出来的那条是**撤回**（`-U`）。A 的计数从 1 变成 2，Flink 不能只发一条新值，必须先撤回旧值再发新值，下游才能算对。
+
+判断一个查询输出的是追加流还是更新流，看一个点就够了：**有没有聚合或去重**。`SELECT * FROM t WHERE ...` 是追加流，`GROUP BY` / `COUNT DISTINCT` / `ROW_NUMBER` 去重都是更新流。是更新流，Sink 就必须有主键并支持 upsert。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：Flink SQL 从 CDC 到 Upsert Sink 的典型链路">
 <rect class="b1" x="20" y="60" width="150" height="42" rx="9"/>
 <rect class="b2" x="195" y="60" width="150" height="42" rx="9"/>

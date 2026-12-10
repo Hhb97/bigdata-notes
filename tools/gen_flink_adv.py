@@ -2,6 +2,116 @@
 """Flink 进阶：Flink SQL、CEP、调优、Connector，共 4 篇。"""
 from pagegen import write, fig
 
+# 页内第二张图：手写 SVG（pagegen.fig 只支持单行方块流程图）。
+# 注意 <figure> 内部不能有空行，check.py 会校验。
+FIG_CHANGELOG = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：聚合查询的输出是带撤回的更新流">
+<text class="th" x="380" y="30" text-anchor="middle">聚合结果是更新流，不是追加流</text>
+<text class="ts" x="40" y="74" dominant-baseline="middle">输入</text>
+<rect class="b1" x="110" y="58" width="130" height="30" rx="7"/>
+<text class="tm" x="175" y="74" text-anchor="middle" dominant-baseline="middle">(A, 1)</text>
+<rect class="b1" x="255" y="58" width="130" height="30" rx="7"/>
+<text class="tm" x="320" y="74" text-anchor="middle" dominant-baseline="middle">(B, 1)</text>
+<rect class="b1" x="400" y="58" width="130" height="30" rx="7"/>
+<text class="tm" x="465" y="74" text-anchor="middle" dominant-baseline="middle">(A, 1)</text>
+<text class="ts" x="560" y="74" dominant-baseline="middle">三条明细</text>
+<text class="ts" x="40" y="134" dominant-baseline="middle">输出</text>
+<rect class="b2" x="110" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="175" y="134" text-anchor="middle" dominant-baseline="middle">+I (A, 1)</text>
+<rect class="b2" x="255" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="320" y="134" text-anchor="middle" dominant-baseline="middle">+I (B, 1)</text>
+<rect class="b4" x="400" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="465" y="134" text-anchor="middle" dominant-baseline="middle">-U (A, 1)</text>
+<rect class="b4" x="545" y="118" width="130" height="30" rx="7"/>
+<text class="tm" x="610" y="134" text-anchor="middle" dominant-baseline="middle">+U (A, 2)</text>
+<text class="ts" x="690" y="134" dominant-baseline="middle">4 条</text>
+<text class="ts" x="380" y="168" text-anchor="middle">A 的计数从 1 变成 2，要先撤回旧值再发新值</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">所以 Sink 必须支持 upsert（有主键），否则 -U/+U 会变成两条重复记录</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">判断方法：查询里有没有聚合或去重——有，输出就是 changelog</text>
+</svg>
+<figcaption>图 2：三条输入变成四条输出，多出来的那条是撤回</figcaption>
+</figure>'''
+
+FIG_CEP_CONTINUITY = '''<figure class="fig">
+<svg viewBox="0 0 760 270" class="dg" role="img" aria-label="图 2：严格连续与宽松连续在同一事件流上的匹配差别">
+<text class="th" x="380" y="30" text-anchor="middle">严格连续与宽松连续，匹配结果不一样</text>
+<text class="ts" x="40" y="74" dominant-baseline="middle">事件流</text>
+<rect class="b1" x="110" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="160" y="74" text-anchor="middle" dominant-baseline="middle">fail</text>
+<rect class="b1" x="220" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="270" y="74" text-anchor="middle" dominant-baseline="middle">fail</text>
+<rect class="b4" x="330" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="380" y="74" text-anchor="middle" dominant-baseline="middle">logout</text>
+<rect class="b1" x="440" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="490" y="74" text-anchor="middle" dominant-baseline="middle">fail</text>
+<rect class="b2" x="550" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="600" y="74" text-anchor="middle" dominant-baseline="middle">success</text>
+<text class="ts" x="40" y="110" dominant-baseline="middle">模式：fail+ → success</text>
+<text class="ts" x="40" y="150" dominant-baseline="middle">严格连续</text>
+<text class="ts" x="200" y="150" dominant-baseline="middle">logout 打断了前两次</text>
+<rect class="b3" x="440" y="138" width="210" height="24" rx="6"/>
+<text class="ts" x="545" y="150" text-anchor="middle" dominant-baseline="middle">只匹配到 1 次 fail</text>
+<text class="ts" x="40" y="190" dominant-baseline="middle">宽松连续</text>
+<rect class="b5" x="110" y="178" width="540" height="24" rx="6"/>
+<text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">跳过 logout，匹配到 3 次 fail</text>
+<rect class="bg" x="40" y="214" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">严格连续精确但容易漏，宽松连续召回高但要下游过滤误报</text>
+<text class="ts" x="380" y="252" text-anchor="middle" dominant-baseline="middle">风控场景通常用宽松连续——用户中间刷个页面不该中断失败序列</text>
+</svg>
+<figcaption>图 2：中间那个 logout 算不算打断，决定了匹配结果</figcaption>
+</figure>'''
+
+FIG_BACKPRESSURE = '''<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：反压从下游向上游传播，瓶颈在最忙的算子">
+<text class="th" x="380" y="30" text-anchor="middle">反压从下游往上游传，根因在最下游那个忙的</text>
+<rect class="b2" x="40" y="66" width="150" height="44" rx="9"/>
+<text class="tb" x="115" y="82" text-anchor="middle" dominant-baseline="middle">Source</text>
+<text class="ts" x="115" y="100" text-anchor="middle" dominant-baseline="middle">busy 30%</text>
+<line class="l" x1="190" y1="88" x2="215" y2="88" marker-end="url(#arr)"/>
+<rect class="b2" x="215" y="66" width="150" height="44" rx="9"/>
+<text class="tb" x="290" y="82" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="290" y="100" text-anchor="middle" dominant-baseline="middle">busy 40%</text>
+<line class="l" x1="365" y1="88" x2="390" y2="88" marker-end="url(#arr)"/>
+<rect class="b4" x="390" y="66" width="150" height="44" rx="9"/>
+<text class="tb" x="465" y="82" text-anchor="middle" dominant-baseline="middle">window</text>
+<text class="ts" x="465" y="100" text-anchor="middle" dominant-baseline="middle">busy 95%</text>
+<line class="l" x1="540" y1="88" x2="565" y2="88" marker-end="url(#arr)"/>
+<rect class="b1" x="565" y="66" width="155" height="44" rx="9"/>
+<text class="tb" x="642" y="82" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ts" x="642" y="100" text-anchor="middle" dominant-baseline="middle">busy 20%</text>
+<line class="la" x1="465" y1="122" x2="115" y2="122" marker-end="url(#arr-a)"/>
+<text class="ts" x="290" y="140" text-anchor="middle">反压沿这个方向传播</text>
+<text class="ta" x="465" y="156" text-anchor="middle">瓶颈在这里</text>
+<rect class="bg" x="40" y="176" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">Web UI 看到 Source 反压「高」，但该改的是 window，不是 Source</text>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">找 busyTimeMsPerSecond 最高的那个算子，那才是真瓶颈</text>
+</svg>
+<figcaption>图 2：报警的是上游，该治的是下游</figcaption>
+</figure>'''
+
+FIG_CDC_PHASES = '''<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：CDC 的快照阶段与增量阶段及其切换点">
+<text class="th" x="380" y="30" text-anchor="middle">CDC 两阶段：先快照，再追 binlog</text>
+<rect class="bg" x="40" y="60" width="330" height="90" rx="10"/>
+<text class="th" x="205" y="80" text-anchor="middle">① 快照阶段</text>
+<rect class="b1" x="60" y="94" width="290" height="30" rx="7"/>
+<text class="ts" x="205" y="109" text-anchor="middle" dominant-baseline="middle">SELECT 全表，读出历史数据</text>
+<text class="ts" x="205" y="138" text-anchor="middle">记下起始 binlog 位点</text>
+<line class="la" x1="370" y1="105" x2="400" y2="105" marker-end="url(#arr-a)"/>
+<rect class="bg" x="400" y="60" width="320" height="90" rx="10"/>
+<text class="th" x="560" y="80" text-anchor="middle">② 增量阶段</text>
+<rect class="b3" x="420" y="94" width="280" height="30" rx="7"/>
+<text class="ts" x="560" y="109" text-anchor="middle" dominant-baseline="middle">从位点持续读 binlog 变更</text>
+<text class="ts" x="560" y="138" text-anchor="middle">+I / -U / +U / -D 事件流</text>
+<text class="ta" x="385" y="170" text-anchor="middle">切换点：不重不漏全靠它</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">快照期间的新变更必须被增量阶段补上，靠位点和锁机制保证</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">恢复时也要恢复位点——否则要么重跑全量快照，要么丢掉一段变更</text>
+</svg>
+<figcaption>图 2：难的不是两个阶段本身，是中间那个切换点</figcaption>
+</figure>'''
+
 def gen():
     write(
         'flinkadv/flink-sql', '进阶', ['Flink SQL', 'Table API', '动态表', 'CDC'],
@@ -19,7 +129,13 @@ def gen():
 - 输出也是动态表：结果流可以是追加（append-only）或更新（changelog，含 UPDATE/DELETE）。
 
 > [!NOTE] Changelog 模式
-> 聚合结果往往是更新流（如 UV 变化），下游 Sink 必须支持 upsert（如 Kafka upsert、JDBC upsert、主键表），否则会出现重复记录。'''),
+> 聚合结果往往是更新流（如 UV 变化），下游 Sink 必须支持 upsert（如 Kafka upsert、JDBC upsert、主键表），否则会出现重复记录。
+
+''' + FIG_CHANGELOG + '''
+
+图里三条输入变成了四条输出，多出来的那条是**撤回**（`-U`）。A 的计数从 1 变成 2，Flink 不能只发一条新值，必须先撤回旧值再发新值，下游才能算对。
+
+判断一个查询输出的是追加流还是更新流，看一个点就够了：**有没有聚合或去重**。`SELECT * FROM t WHERE ...` 是追加流，`GROUP BY` / `COUNT DISTINCT` / `ROW_NUMBER` 去重都是更新流。是更新流，Sink 就必须有主键并支持 upsert。'''),
             ('## 二、典型 SQL 能力', '''
 | 能力 | 说明 | 场景 |
 | --- | --- | --- |
@@ -81,7 +197,13 @@ def gen():
 | 匹配后策略 | 跳过到下一个、从当前继续等 |
 
 > [!TIP] 连续性的选择
-> 严格连续要求事件紧邻，最精确但容易漏；宽松连续允许中间有其他事件，召回高但需下游过滤误报。'''),
+> 严格连续要求事件紧邻，最精确但容易漏；宽松连续允许中间有其他事件，召回高但需下游过滤误报。
+
+''' + FIG_CEP_CONTINUITY + '''
+
+同一条事件流、同一个模式，连续性选得不同，结果差很远：严格连续下中间那个 `logout` 把前两次失败打断了，只能匹配到 1 次；宽松连续会跳过它，匹配到 3 次。
+
+**风控场景通常用宽松连续**——用户在两次登录失败之间刷个页面是很正常的事，不该让它中断失败序列。代价是会多出一些误报，要靠下游规则再过一遍。'''),
             ('## 三、超时与状态控制', '''
 `within` 限定模式最长持续时间，超时后触发超时函数（如「超时未支付」）。没有时间边界的模式会让部分匹配状态无限增长——生产环境必须给模式加时间约束。
 
@@ -134,7 +256,13 @@ def gen():
 - 观察各算子的 busyTimeMsPerSecond，找出最忙的子任务。
 - 检查是否存在数据倾斜（某些子任务处理量远超其他）。
 
-处理手段：提升瓶颈算子并行度、优化热点 key（加盐/两阶段聚合）、优化状态访问、扩容资源。'''),
+处理手段：提升瓶颈算子并行度、优化热点 key（加盐/两阶段聚合）、优化状态访问、扩容资源。
+
+''' + FIG_BACKPRESSURE + '''
+
+**反压是从下游往上游传的，所以报警的位置和该治的位置不是同一个。** 图里 window 算子 busy 95% 处理不过来，它的输入缓冲被占满，上游 map 写不进去也被阻塞，再往上 Source 也停了——Web UI 上 Source 显示反压「高」，但改 Source 的并行度毫无用处。
+
+定位的正确顺序是：沿着链路往下游找，**第一个 `busyTimeMsPerSecond` 接近 1000 而下游不反压的算子**，就是真正的瓶颈。'''),
             ('## 三、常见性能问题与对策', '''
 | 现象 | 可能原因 | 对策 |
 | --- | --- | --- |
@@ -191,7 +319,13 @@ Debezium/Flink CDC 读取数据库 binlog，把 INSERT/UPDATE/DELETE 转成变�
 2. **增量阶段**：持续读 binlog 变更。
 3. **一致性切换**：保证快照与增量之间不重不漏（依赖位点与锁机制）。
 
-接入 Flink SQL 后可直接得到一张 changelog 动态表，配合 upsert Sink 构建实时数仓 ODS 层。'''),
+接入 Flink SQL 后可直接得到一张 changelog 动态表，配合 upsert Sink 构建实时数仓 ODS 层。
+
+''' + FIG_CDC_PHASES + '''
+
+两个阶段本身都不难，难的是中间那个**切换点**：快照读到一半时数据库又发生了新的变更，这些变更既不在快照里，又早于增量的起始位点，稍不注意就会丢。实现上要么先加锁拿到一致性位点，要么用 Flink CDC 的无锁算法按 chunk 切分并校验。
+
+恢复时也要恢复位点。位点丢了只有两个结果：重跑一次全量快照（慢且压数据库），或者从当前位点开始（中间那段变更永久丢失）。'''),
             ('## 三、实践注意点', '''
 - 确认数据库开启 binlog 且格式（ROW）正确。
 - CDC 快照阶段对源库有压力，需在低峰执行并控制并发。

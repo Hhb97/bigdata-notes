@@ -56,6 +56,32 @@ Debezium/Flink CDC 读取数据库 binlog，把 INSERT/UPDATE/DELETE 转成变�
 
 接入 Flink SQL 后可直接得到一张 changelog 动态表，配合 upsert Sink 构建实时数仓 ODS 层。
 
+<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：CDC 的快照阶段与增量阶段及其切换点">
+<text class="th" x="380" y="30" text-anchor="middle">CDC 两阶段：先快照，再追 binlog</text>
+<rect class="bg" x="40" y="60" width="330" height="90" rx="10"/>
+<text class="th" x="205" y="80" text-anchor="middle">① 快照阶段</text>
+<rect class="b1" x="60" y="94" width="290" height="30" rx="7"/>
+<text class="ts" x="205" y="109" text-anchor="middle" dominant-baseline="middle">SELECT 全表，读出历史数据</text>
+<text class="ts" x="205" y="138" text-anchor="middle">记下起始 binlog 位点</text>
+<line class="la" x1="370" y1="105" x2="400" y2="105" marker-end="url(#arr-a)"/>
+<rect class="bg" x="400" y="60" width="320" height="90" rx="10"/>
+<text class="th" x="560" y="80" text-anchor="middle">② 增量阶段</text>
+<rect class="b3" x="420" y="94" width="280" height="30" rx="7"/>
+<text class="ts" x="560" y="109" text-anchor="middle" dominant-baseline="middle">从位点持续读 binlog 变更</text>
+<text class="ts" x="560" y="138" text-anchor="middle">+I / -U / +U / -D 事件流</text>
+<text class="ta" x="385" y="170" text-anchor="middle">切换点：不重不漏全靠它</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">快照期间的新变更必须被增量阶段补上，靠位点和锁机制保证</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">恢复时也要恢复位点——否则要么重跑全量快照，要么丢掉一段变更</text>
+</svg>
+<figcaption>图 2：难的不是两个阶段本身，是中间那个切换点</figcaption>
+</figure>
+
+两个阶段本身都不难，难的是中间那个**切换点**：快照读到一半时数据库又发生了新的变更，这些变更既不在快照里，又早于增量的起始位点，稍不注意就会丢。实现上要么先加锁拿到一致性位点，要么用 Flink CDC 的无锁算法按 chunk 切分并校验。
+
+恢复时也要恢复位点。位点丢了只有两个结果：重跑一次全量快照（慢且压数据库），或者从当前位点开始（中间那段变更永久丢失）。
+
 ## 三、实践注意点
 
 - 确认数据库开启 binlog 且格式（ROW）正确。

@@ -52,6 +52,37 @@ summary: 大数据技术全景：数据从产生到价值输出的链路，主�
 > [!TIP] 一条判断线索
 > 问一个问题：这份数据「多久要出结果」？秒级/毫秒级 → 流式；分钟到小时 → 批处理；不确定、要反复查 → 存到数据湖用交互引擎查。
 
+<figure class="fig">
+<svg viewBox="0 0 760 256" class="dg" role="img" aria-label="图 2：按延迟要求选择流式、批处理还是交互查询">
+<text class="th" x="380" y="30" text-anchor="middle">选流还是选批，先问一句话</text>
+<rect class="b1" x="250" y="56" width="260" height="36" rx="9"/>
+<text class="tb" x="380" y="74" text-anchor="middle" dominant-baseline="middle">这份数据多久要出结果？</text>
+<line class="la" x1="330" y1="92" x2="150" y2="126" marker-end="url(#arr-a)"/>
+<line class="la" x1="380" y1="92" x2="380" y2="126" marker-end="url(#arr-a)"/>
+<line class="la" x1="430" y1="92" x2="610" y2="126" marker-end="url(#arr-a)"/>
+<rect class="b2" x="40" y="126" width="220" height="70" rx="9"/>
+<text class="th" x="150" y="150" text-anchor="middle">秒级 / 毫秒级</text>
+<text class="ts" x="150" y="172" text-anchor="middle" dominant-baseline="middle">流式计算</text>
+<text class="ts" x="150" y="188" text-anchor="middle" dominant-baseline="middle">Flink、Spark Streaming</text>
+<rect class="b3" x="270" y="126" width="220" height="70" rx="9"/>
+<text class="th" x="380" y="150" text-anchor="middle">分钟 ~ 小时</text>
+<text class="ts" x="380" y="172" text-anchor="middle" dominant-baseline="middle">批处理</text>
+<text class="ts" x="380" y="188" text-anchor="middle" dominant-baseline="middle">Spark、Hive</text>
+<rect class="b5" x="500" y="126" width="220" height="70" rx="9"/>
+<text class="th" x="610" y="150" text-anchor="middle">不确定，要反复查</text>
+<text class="ts" x="610" y="172" text-anchor="middle" dominant-baseline="middle">湖 + 交互引擎</text>
+<text class="ts" x="610" y="188" text-anchor="middle" dominant-baseline="middle">Iceberg + Trino</text>
+<rect class="bg" x="40" y="208" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">这一句话能定掉大半技术选型：延迟要求决定了计算模型</text>
+<text class="ts" x="380" y="242" text-anchor="middle" dominant-baseline="middle">反过来，选错模型再怎么调优也追不上目标延迟</text>
+</svg>
+<figcaption>图 2：先定延迟，再挑组件——顺序反了就会很痛苦</figcaption>
+</figure>
+
+这一句话能定掉大半的技术选型，因为**延迟要求决定的是计算模型，而不只是组件**。模型选错了，后面怎么调优都追不回来：微批再怎么压批间隔也到不了毫秒级，流式作业再怎么扩容也跑不过批处理的吞吐性价比。
+
+所以顺序是先定延迟目标，再挑组件；反过来「先选了 Flink 再想用它跑报表」，往往会很别扭。
+
 ## 三、学习路线与阅读方法
 
 1. **先全景**：知道每一层有哪些角色、彼此怎么协作（本页）。

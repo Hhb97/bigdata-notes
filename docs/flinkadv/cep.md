@@ -54,6 +54,39 @@ summary: CEP 复杂事件处理：模式定义、匹配策略与超时处理
 > [!TIP] 连续性的选择
 > 严格连续要求事件紧邻，最精确但容易漏；宽松连续允许中间有其他事件，召回高但需下游过滤误报。
 
+<figure class="fig">
+<svg viewBox="0 0 760 270" class="dg" role="img" aria-label="图 2：严格连续与宽松连续在同一事件流上的匹配差别">
+<text class="th" x="380" y="30" text-anchor="middle">严格连续与宽松连续，匹配结果不一样</text>
+<text class="ts" x="40" y="74" dominant-baseline="middle">事件流</text>
+<rect class="b1" x="110" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="160" y="74" text-anchor="middle" dominant-baseline="middle">fail</text>
+<rect class="b1" x="220" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="270" y="74" text-anchor="middle" dominant-baseline="middle">fail</text>
+<rect class="b4" x="330" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="380" y="74" text-anchor="middle" dominant-baseline="middle">logout</text>
+<rect class="b1" x="440" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="490" y="74" text-anchor="middle" dominant-baseline="middle">fail</text>
+<rect class="b2" x="550" y="58" width="100" height="30" rx="7"/>
+<text class="ts" x="600" y="74" text-anchor="middle" dominant-baseline="middle">success</text>
+<text class="ts" x="40" y="110" dominant-baseline="middle">模式：fail+ → success</text>
+<text class="ts" x="40" y="150" dominant-baseline="middle">严格连续</text>
+<text class="ts" x="200" y="150" dominant-baseline="middle">logout 打断了前两次</text>
+<rect class="b3" x="440" y="138" width="210" height="24" rx="6"/>
+<text class="ts" x="545" y="150" text-anchor="middle" dominant-baseline="middle">只匹配到 1 次 fail</text>
+<text class="ts" x="40" y="190" dominant-baseline="middle">宽松连续</text>
+<rect class="b5" x="110" y="178" width="540" height="24" rx="6"/>
+<text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">跳过 logout，匹配到 3 次 fail</text>
+<rect class="bg" x="40" y="214" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">严格连续精确但容易漏，宽松连续召回高但要下游过滤误报</text>
+<text class="ts" x="380" y="252" text-anchor="middle" dominant-baseline="middle">风控场景通常用宽松连续——用户中间刷个页面不该中断失败序列</text>
+</svg>
+<figcaption>图 2：中间那个 logout 算不算打断，决定了匹配结果</figcaption>
+</figure>
+
+同一条事件流、同一个模式，连续性选得不同，结果差很远：严格连续下中间那个 `logout` 把前两次失败打断了，只能匹配到 1 次；宽松连续会跳过它，匹配到 3 次。
+
+**风控场景通常用宽松连续**——用户在两次登录失败之间刷个页面是很正常的事，不该让它中断失败序列。代价是会多出一些误报，要靠下游规则再过一遍。
+
 ## 三、超时与状态控制
 
 `within` 限定模式最长持续时间，超时后触发超时函数（如「超时未支付」）。没有时间边界的模式会让部分匹配状态无限增长——生产环境必须给模式加时间约束。
