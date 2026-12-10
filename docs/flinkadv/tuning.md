@@ -55,6 +55,38 @@ summary: Flink 并行度、反压与性能调优：定位瓶颈的系统方法
 
 处理手段：提升瓶颈算子并行度、优化热点 key（加盐/两阶段聚合）、优化状态访问、扩容资源。
 
+<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：反压从下游向上游传播，瓶颈在最忙的算子">
+<text class="th" x="380" y="30" text-anchor="middle">反压从下游往上游传，根因在最下游那个忙的</text>
+<rect class="b2" x="40" y="66" width="150" height="44" rx="9"/>
+<text class="tb" x="115" y="82" text-anchor="middle" dominant-baseline="middle">Source</text>
+<text class="ts" x="115" y="100" text-anchor="middle" dominant-baseline="middle">busy 30%</text>
+<line class="l" x1="190" y1="88" x2="215" y2="88" marker-end="url(#arr)"/>
+<rect class="b2" x="215" y="66" width="150" height="44" rx="9"/>
+<text class="tb" x="290" y="82" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="290" y="100" text-anchor="middle" dominant-baseline="middle">busy 40%</text>
+<line class="l" x1="365" y1="88" x2="390" y2="88" marker-end="url(#arr)"/>
+<rect class="b4" x="390" y="66" width="150" height="44" rx="9"/>
+<text class="tb" x="465" y="82" text-anchor="middle" dominant-baseline="middle">window</text>
+<text class="ts" x="465" y="100" text-anchor="middle" dominant-baseline="middle">busy 95%</text>
+<line class="l" x1="540" y1="88" x2="565" y2="88" marker-end="url(#arr)"/>
+<rect class="b1" x="565" y="66" width="155" height="44" rx="9"/>
+<text class="tb" x="642" y="82" text-anchor="middle" dominant-baseline="middle">Sink</text>
+<text class="ts" x="642" y="100" text-anchor="middle" dominant-baseline="middle">busy 20%</text>
+<line class="la" x1="465" y1="122" x2="115" y2="122" marker-end="url(#arr-a)"/>
+<text class="ts" x="290" y="140" text-anchor="middle">反压沿这个方向传播</text>
+<text class="ta" x="465" y="156" text-anchor="middle">瓶颈在这里</text>
+<rect class="bg" x="40" y="176" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">Web UI 看到 Source 反压「高」，但该改的是 window，不是 Source</text>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">找 busyTimeMsPerSecond 最高的那个算子，那才是真瓶颈</text>
+</svg>
+<figcaption>图 2：报警的是上游，该治的是下游</figcaption>
+</figure>
+
+**反压是从下游往上游传的，所以报警的位置和该治的位置不是同一个。** 图里 window 算子 busy 95% 处理不过来，它的输入缓冲被占满，上游 map 写不进去也被阻塞，再往上 Source 也停了——Web UI 上 Source 显示反压「高」，但改 Source 的并行度毫无用处。
+
+定位的正确顺序是：沿着链路往下游找，**第一个 `busyTimeMsPerSecond` 接近 1000 而下游不反压的算子**，就是真正的瓶颈。
+
 ## 三、常见性能问题与对策
 
 | 现象 | 可能原因 | 对策 |

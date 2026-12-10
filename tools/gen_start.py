@@ -2,6 +2,105 @@
 """入门与全景：3 篇。"""
 from pagegen import write, fig
 
+# 页内第二张图：手写 SVG（pagegen.fig 只支持单行方块流程图）。
+# 注意 <figure> 内部不能有空行，check.py 会校验。
+FIG_LATENCY_DECISION = '''<figure class="fig">
+<svg viewBox="0 0 760 256" class="dg" role="img" aria-label="图 2：按延迟要求选择流式、批处理还是交互查询">
+<text class="th" x="380" y="30" text-anchor="middle">选流还是选批，先问一句话</text>
+<rect class="b1" x="250" y="56" width="260" height="36" rx="9"/>
+<text class="tb" x="380" y="74" text-anchor="middle" dominant-baseline="middle">这份数据多久要出结果？</text>
+<line class="la" x1="330" y1="92" x2="150" y2="126" marker-end="url(#arr-a)"/>
+<line class="la" x1="380" y1="92" x2="380" y2="126" marker-end="url(#arr-a)"/>
+<line class="la" x1="430" y1="92" x2="610" y2="126" marker-end="url(#arr-a)"/>
+<rect class="b2" x="40" y="126" width="220" height="70" rx="9"/>
+<text class="th" x="150" y="150" text-anchor="middle">秒级 / 毫秒级</text>
+<text class="ts" x="150" y="172" text-anchor="middle" dominant-baseline="middle">流式计算</text>
+<text class="ts" x="150" y="188" text-anchor="middle" dominant-baseline="middle">Flink、Spark Streaming</text>
+<rect class="b3" x="270" y="126" width="220" height="70" rx="9"/>
+<text class="th" x="380" y="150" text-anchor="middle">分钟 ~ 小时</text>
+<text class="ts" x="380" y="172" text-anchor="middle" dominant-baseline="middle">批处理</text>
+<text class="ts" x="380" y="188" text-anchor="middle" dominant-baseline="middle">Spark、Hive</text>
+<rect class="b5" x="500" y="126" width="220" height="70" rx="9"/>
+<text class="th" x="610" y="150" text-anchor="middle">不确定，要反复查</text>
+<text class="ts" x="610" y="172" text-anchor="middle" dominant-baseline="middle">湖 + 交互引擎</text>
+<text class="ts" x="610" y="188" text-anchor="middle" dominant-baseline="middle">Iceberg + Trino</text>
+<rect class="bg" x="40" y="208" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">这一句话能定掉大半技术选型：延迟要求决定了计算模型</text>
+<text class="ts" x="380" y="242" text-anchor="middle" dominant-baseline="middle">反过来，选错模型再怎么调优也追不上目标延迟</text>
+</svg>
+<figcaption>图 2：先定延迟，再挑组件——顺序反了就会很痛苦</figcaption>
+</figure>'''
+
+FIG_LAMBDA_KAPPA = '''<figure class="fig">
+<svg viewBox="0 0 760 270" class="dg" role="img" aria-label="图 2：Lambda 的双链路与 Kappa 的单链路对比">
+<text class="th" x="380" y="30" text-anchor="middle">Lambda 两套代码，Kappa 一套</text>
+<text class="ts" x="40" y="82" dominant-baseline="middle">Lambda</text>
+<rect class="b1" x="110" y="66" width="120" height="32" rx="7"/>
+<text class="ts" x="170" y="82" text-anchor="middle" dominant-baseline="middle">数据源</text>
+<line class="la" x1="230" y1="76" x2="260" y2="68" marker-end="url(#arr-a)"/>
+<rect class="b2" x="260" y="52" width="160" height="32" rx="7"/>
+<text class="ts" x="340" y="68" text-anchor="middle" dominant-baseline="middle">速度层（流）</text>
+<line class="la" x1="230" y1="88" x2="260" y2="104" marker-end="url(#arr-a)"/>
+<rect class="b3" x="260" y="88" width="160" height="32" rx="7"/>
+<text class="ts" x="340" y="104" text-anchor="middle" dominant-baseline="middle">批次层（批）</text>
+<line class="la" x1="420" y1="68" x2="460" y2="78" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="104" x2="460" y2="90" marker-end="url(#arr-a)"/>
+<rect class="b5" x="460" y="66" width="150" height="32" rx="7"/>
+<text class="ts" x="535" y="82" text-anchor="middle" dominant-baseline="middle">服务层合并</text>
+<text class="ts" x="630" y="82" dominant-baseline="middle">同一逻辑写两遍</text>
+<line class="ld" x1="40" y1="134" x2="720" y2="134"/>
+<text class="ts" x="40" y="180" dominant-baseline="middle">Kappa</text>
+<rect class="b1" x="110" y="164" width="120" height="32" rx="7"/>
+<text class="ts" x="170" y="180" text-anchor="middle" dominant-baseline="middle">数据源</text>
+<line class="la" x1="230" y1="180" x2="260" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b2" x="260" y="164" width="200" height="32" rx="7"/>
+<text class="ts" x="360" y="180" text-anchor="middle" dominant-baseline="middle">一套流处理（可重放）</text>
+<line class="la" x1="460" y1="180" x2="490" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b5" x="490" y="164" width="150" height="32" rx="7"/>
+<text class="ts" x="565" y="180" text-anchor="middle" dominant-baseline="middle">统一结果</text>
+<text class="ts" x="655" y="180" dominant-baseline="middle">一份逻辑</text>
+<text class="ts" x="380" y="212" text-anchor="middle">历史数据靠从 Kafka / 湖表重放，走同一套代码</text>
+<rect class="bg" x="40" y="226" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="242" text-anchor="middle" dominant-baseline="middle">Lambda 的痛点不是慢，是「实时大屏和离线报表对不上数」</text>
+<text class="ts" x="380" y="260" text-anchor="middle" dominant-baseline="middle">两套代码的口径、Bug 和升级节奏都会慢慢分叉</text>
+</svg>
+<figcaption>图 2：少掉的那条链路，省的不是机器，是对账的工夫</figcaption>
+</figure>'''
+
+FIG_DATA_CONTROL_FLOW = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：平台里的数据流与控制流方向与目标各不相同">
+<text class="th" x="380" y="30" text-anchor="middle">两条流方向不同，设计目标也不同</text>
+<text class="ts" x="40" y="79" dominant-baseline="middle">数据流</text>
+<rect class="b1" x="110" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="170" y="79" text-anchor="middle" dominant-baseline="middle">采集</text>
+<line class="l" x1="230" y1="79" x2="255" y2="79" marker-end="url(#arr)"/>
+<rect class="b2" x="255" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="315" y="79" text-anchor="middle" dominant-baseline="middle">存储</text>
+<line class="l" x1="375" y1="79" x2="400" y2="79" marker-end="url(#arr)"/>
+<rect class="b3" x="400" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="460" y="79" text-anchor="middle" dominant-baseline="middle">计算</text>
+<line class="l" x1="520" y1="79" x2="545" y2="79" marker-end="url(#arr)"/>
+<rect class="b5" x="545" y="62" width="120" height="34" rx="7"/>
+<text class="ts" x="605" y="79" text-anchor="middle" dominant-baseline="middle">服务</text>
+<text class="ta" x="680" y="79" dominant-baseline="middle">求吞吐</text>
+<line class="la" x1="195" y1="142" x2="195" y2="100" marker-end="url(#arr-a)"/>
+<line class="la" x1="385" y1="142" x2="385" y2="100" marker-end="url(#arr-a)"/>
+<line class="la" x1="575" y1="142" x2="575" y2="100" marker-end="url(#arr-a)"/>
+<text class="ts" x="40" y="159" dominant-baseline="middle">控制流</text>
+<rect class="b4" x="110" y="142" width="170" height="34" rx="7"/>
+<text class="ts" x="195" y="159" text-anchor="middle" dominant-baseline="middle">调度：Airflow</text>
+<rect class="b4" x="300" y="142" width="170" height="34" rx="7"/>
+<text class="ts" x="385" y="159" text-anchor="middle" dominant-baseline="middle">元数据：Metastore</text>
+<rect class="b4" x="490" y="142" width="170" height="34" rx="7"/>
+<text class="ts" x="575" y="159" text-anchor="middle" dominant-baseline="middle">权限：Ranger</text>
+<text class="ta" x="680" y="159" dominant-baseline="middle">求准确</text>
+<rect class="bg" x="40" y="192" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="210" text-anchor="middle" dominant-baseline="middle">数据流追求吞吐与低延迟，控制流追求准确与可审计</text>
+<text class="ts" x="380" y="230" text-anchor="middle" dominant-baseline="middle">把两者分开设计，调度抖动才不会直接变成数据延迟</text>
+</svg>
+<figcaption>图 2：横着走的是数据，竖着管的是控制</figcaption>
+</figure>'''
+
 def gen():
     write(
         'start/landscape', '基础', ['大数据', '学习路线', '生态'],
@@ -25,7 +124,13 @@ def gen():
 | 调度与治理 | YARN、K8s、Airflow、DolphinScheduler | 资源分配与任务编排 | 集群管理、依赖调度 |
 
 > [!TIP] 一条判断线索
-> 问一个问题：这份数据「多久要出结果」？秒级/毫秒级 → 流式；分钟到小时 → 批处理；不确定、要反复查 → 存到数据湖用交互引擎查。'''),
+> 问一个问题：这份数据「多久要出结果」？秒级/毫秒级 → 流式；分钟到小时 → 批处理；不确定、要反复查 → 存到数据湖用交互引擎查。
+
+''' + FIG_LATENCY_DECISION + '''
+
+这一句话能定掉大半的技术选型，因为**延迟要求决定的是计算模型，而不只是组件**。模型选错了，后面怎么调优都追不回来：微批再怎么压批间隔也到不了毫秒级，流式作业再怎么扩容也跑不过批处理的吞吐性价比。
+
+所以顺序是先定延迟目标，再挑组件；反过来「先选了 Flink 再想用它跑报表」，往往会很别扭。'''),
             ('## 三、学习路线与阅读方法', '''
 1. **先全景**：知道每一层有哪些角色、彼此怎么协作（本页）。
 2. **再主线**：以 Flink 为主引擎，理解架构 → 时间/窗口 → 状态/容错 → SQL（本笔记第二大板块）。
@@ -75,7 +180,13 @@ def gen():
 - **批次层**：离线计算（如 Spark/Hive）给出精确结果，追求准。
 - **服务层**：合并两层结果对外提供查询。
 
-痛点非常明确：**同样的业务逻辑要写两遍**（流一遍批一遍），两套代码的口径、Bug、升级节奏都不同，线上经常出现「实时大屏和离线报表不是一个数」。这正是流批一体要解决的问题。'''),
+痛点非常明确：**同样的业务逻辑要写两遍**（流一遍批一遍），两套代码的口径、Bug、升级节奏都不同，线上经常出现「实时大屏和离线报表不是一个数」。这正是流批一体要解决的问题。
+
+''' + FIG_LAMBDA_KAPPA + '''
+
+Lambda 真正的成本不在多一套机器，而在**多一套需要持续对齐的逻辑**。两边的口径一开始可能一致，但只要有一次需求变更只改了其中一边，数字就开始分叉，而且往往是业务方先发现。
+
+Kappa 的思路是去掉批次层：历史数据靠从 Kafka 或湖表**重放**，走的是和实时完全相同的那套代码。前提是数据源可回放、作业可重放到任意位点——这也是 Kafka 的 `retention.ms` 和湖表的时间旅行能力在架构上的意义。'''),
             ('## 三、为什么是 Flink', '''
 Flink 把数据看成**无界流**（实时）与**有界流**（批），用同一套运行时处理。关键能力：
 
@@ -134,11 +245,17 @@ Flink 把数据看成**无界流**（实时）与**有界流**（批），用同
 
 典型实时链路：业务库 → CDC → Kafka → Flink 清洗关联 → 写入数据湖表 + ClickHouse → BI/告警。
 
-典型离线链路：业务库 → 定时同步 → 数据湖 → Spark 批处理 → 汇总表 → 报表。'''),
+典型离线链路：业务库 → 定时同步 → 数据湖 → Spark 批处理 → 汇总表 → 报表。
+
+''' + FIG_DATA_CONTROL_FLOW + '''
+
+两条流的**方向和目标都不一样**：数据流横着走，追求吞吐和低延迟；控制流竖着管，追求准确和可审计。
+
+分开设计的好处在故障时最明显：调度系统抖一下，不该直接变成数据延迟；元数据服务挂了，不该让正在跑的作业停下来。反过来，把血缘采集塞进数据链路的同步路径里，就是在用数据的 SLA 去担保治理的可用性。'''),
             ('## 三、为什么需要治理层', '''
 没有治理的平台会退化为「数据沼泽」：表没人知道含义、字段改了没人通知、出了错无法追溯来源。治理层提供：
 
-- **元数据**：表结构、 Owner、更新时间，让人能找到数据。
+- **元数据**：表结构、Owner、更新时间，让人能找到数据。
 - **血缘**：一张报表由哪些上游表计算而来，改字段时能评估影响面。
 - **质量**：空值率、唯一性、波动检测，在错误数据扩散前拦截。
 - **权限**：谁能读哪些数据，满足合规要求。'''),
