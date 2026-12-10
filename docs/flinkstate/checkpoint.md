@@ -108,7 +108,27 @@ summary: Checkpoint 与 Barrier 快照机制：对齐、非对齐、增量与失
 
 ## 例子：Barrier 是机制，对齐是语义，参数是权衡
 
-理解这三层，才能调出既稳定又高效的 Checkpoint 配置。
+一组看起来很正常的参数，算一下它的实际行为：
+
+```text
+checkpointInterval          = 60s
+minPauseBetweenCheckpoints  = 30s
+checkpointTimeout           = 120s
+tolerableFailureNumber      = 3
+```
+
+UI 上看到一次 Checkpoint 实际耗时 45 秒，拆开是：Start Delay 2s + Alignment 3s + Sync 2s + Async 38s。
+
+关键推论：**实际间隔不是 60 秒**。`minPause` 要求上一次结束到下一次开始至少隔 30 秒，于是
+
+```text
+实际间隔 = max(interval, duration + minPause)
+         = max(60, 45 + 30) = 75s
+```
+
+配了 60 秒，实际是 75 秒一次。按「60 秒一次」去估算故障后的重放量，会少估四分之一。
+
+再看超时：45 秒离 120 秒还有余量，但 Async 那 38 秒是随状态增长的。状态翻三倍，Async 就可能到 110 秒，离超时只差一步；连续失败 3 次（`tolerableFailureNumber`）作业就会被判失败并重启。所以真正该盯的指标不是「这次成没成」，而是 **Async 耗时的增长趋势**。
 
 ## 深化：Barrier 切分数据流，对齐保证一致，快照落到持久存储
 
@@ -118,6 +138,43 @@ summary: Checkpoint 与 Barrier 快照机制：对齐、非对齐、增量与失
 
 > [!TIP] Checkpoint 成功不等于数据零重复
 > 只有配合支持事务的下游与两阶段提交，端到端才能做到 Exactly-Once。
+
+## 进阶：Checkpoint 慢，四段里只有一段是你想的那个
+
+Flink UI 的 Checkpoint 详情页把一次快照拆成四段，每一段慢对应完全不同的原因：
+
+<figure class="fig">
+<svg viewBox="0 0 760 310" class="dg" role="img" aria-label="图 3：Checkpoint 四个阶段各自变慢时对应的原因">
+<text class="th" x="380" y="28" text-anchor="middle">Checkpoint 慢，先看哪一段长</text>
+<rect class="b1" x="30" y="58" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="76" text-anchor="middle" dominant-baseline="middle">Start Delay</text>
+<text class="ta" x="240" y="81">barrier 排在数据后面 —— 典型反压</text>
+<rect class="b2" x="30" y="102" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="120" text-anchor="middle" dominant-baseline="middle">Alignment</text>
+<text class="ta" x="240" y="125">多路输入进度差得多 —— 倾斜或某路慢</text>
+<rect class="b3" x="30" y="146" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="164" text-anchor="middle" dominant-baseline="middle">Sync</text>
+<text class="ta" x="240" y="169">同步快照阶段长 —— 自定义状态或 timer 多</text>
+<rect class="b5" x="30" y="190" width="190" height="36" rx="8"/>
+<text class="ts" x="125" y="208" text-anchor="middle" dominant-baseline="middle">Async</text>
+<text class="ta" x="240" y="213">状态上传慢 —— 状态太大或带宽不够</text>
+<text class="ta" x="380" y="248" text-anchor="middle">四段对应四类原因，只调 timeout 一段都治不了</text>
+<rect class="bg" x="40" y="262" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="280" text-anchor="middle" dominant-baseline="middle">该盯的不是「这次成没成」，是 Async 耗时的增长趋势</text>
+<text class="ts" x="380" y="300" text-anchor="middle" dominant-baseline="middle">它贴着 timeout 爬上来的那天，作业就会连续失败然后重启</text>
+</svg>
+<figcaption>图 3：四段的解法完全不重叠，调超时相当于把体温计调高</figcaption>
+</figure>
+
+**Start Delay 长**说明 barrier 从进入算子到被处理之间等了很久。barrier 是跟在数据后面排队的，算子忙不过来时它就排在队尾——这一段长，几乎等同于说「这里有反压」。调 Checkpoint 参数没用，要去找瓶颈算子。
+
+**Alignment 长**说明多个输入通道的进度差得多：某一路数据多、某一路慢，快的那路要缓冲着等慢的那路。这通常是数据倾斜，或者上游某个并行实例被拖住了。非对齐 Checkpoint 可以绕开这一段，代价是把 in-flight 数据也写进快照，快照会变大。
+
+**Sync 长**是算子同步阶段的活：刷写缓冲、处理 timer、执行自定义的 `snapshotState()`。大量 timer，或者在 `snapshotState()` 里做重活，这一段就会鼓起来。
+
+**Async 长**是状态上传：状态太大，或者远端存储带宽不够、小文件太多。增量 Checkpoint 能减少每次的上传量，但减不了第一次。
+
+把这四段分开看，是因为**它们的解法完全不重叠**。只调 `checkpointTimeout` 相当于把体温计调高，哪一段都不治。
 
 ## 常见坑
 

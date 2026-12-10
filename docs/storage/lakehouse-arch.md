@@ -104,7 +104,20 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 
 ## 例子：先建统一存储与治理，再谈实时离线融合
 
-这是湖仓落地的正确顺序，反过来容易造出更复杂的新 Lambda。
+湖仓分层落在 Iceberg 上，四层各自是什么样：
+
+| 层 | 内容 | 写入方式 | 刷新频率 | 谁读 |
+| --- | --- | --- | --- | --- |
+| ODS | 贴源明细，不做加工 | Flink CDC 入湖，upsert | 分钟级 | 下游计算，不对业务开放 |
+| DWD | 清洗、打平、补维度 | Flink 流式 + Spark 回补 | 分钟级 | 分析师、下游作业 |
+| DWS | 轻度汇总，按主题组织 | Spark 批或 Flink 窗口 | 小时级 | BI、报表 |
+| ADS | 面向应用的结果表 | 批或流，视场景 | 分钟到小时 | 应用、大屏 |
+
+顺序很重要：**先把 ODS 和 DWD 建在同一套存储和同一套治理上，再谈实时离线融合**。
+
+反过来做是什么样子？为了快速出成果，先搭一条 Flink 实时链路直通 ADS，离线那条还留在 Hive 上。两条链路各有各的表、各有各的口径、各有各的权限。半年后想统一，才发现两边的 DWD 根本对不上——于是造出了一个比 Lambda 更复杂的新 Lambda，只是中间换成了湖表。
+
+判断有没有走偏，有个很简单的问题：**同一个指标，实时和离线读的是不是同一张 DWD 表？** 答案是「不是」的话，融合就还没发生。
 
 ## 深化：统一存储 + 多引擎 + 强治理是湖仓一体的三要素
 
@@ -114,6 +127,64 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 
 > [!TIP] 湖仓不是把数据湖改名
 > 没有表格式、元数据与治理支撑，只是把文件堆在对象存储上。
+
+## 进阶：流式入湖的小文件，是按分钟长出来的
+
+实时链路和湖表的第一个摩擦点就是文件粒度：
+
+<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 3：流式入湖产生的小文件与周期性合并的效果">
+<text class="th" x="380" y="28" text-anchor="middle">小文件是按分钟长出来的，要按小时收</text>
+<text class="ts" x="24" y="78" dominant-baseline="middle">写入</text>
+<rect class="b1" x="90" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="108" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="126" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="144" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="162" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="180" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="198" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="216" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="234" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="252" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="270" y="66" width="14" height="24" rx="3"/>
+<rect class="b1" x="288" y="66" width="14" height="24" rx="3"/>
+<text class="ta" x="440" y="78" text-anchor="middle">每分钟 12 个文件，每天 17280 个</text>
+<line class="la" x1="200" y1="96" x2="200" y2="124" marker-end="url(#arr-a)"/>
+<text class="ts" x="280" y="112" dominant-baseline="middle">每小时 compaction 一次</text>
+<rect class="b3" x="90" y="128" width="100" height="24" rx="4"/>
+<rect class="b3" x="200" y="128" width="100" height="24" rx="4"/>
+<text class="ta" x="440" y="140" text-anchor="middle">合成 256 MB，每天约 94 个</text>
+<text class="ta" x="380" y="180" text-anchor="middle">要 open 的文件数从 17280 降到 94</text>
+<rect class="bg" x="40" y="196" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">提交间隔越短，延迟越低，小文件越多，这是同一个旋钮</text>
+<text class="ts" x="380" y="234" text-anchor="middle" dominant-baseline="middle">compaction 不是可选项，是流式入湖必须一起上线的配套</text>
+</svg>
+<figcaption>图 3：每天多一万七千个碎片，一个月后查询就开始喘</figcaption>
+</figure>
+
+Flink 每次 checkpoint 提交一批数据文件。并行度 12、checkpoint 间隔 1 分钟：
+
+```text
+每分钟 12 个文件 × 60 × 24 = 17280 个文件/天
+日流量 24 GB  →  平均每个文件约 1.4 MB
+```
+
+这些文件单看都没问题，加起来就是一张「每天多一万七千个碎片」的表。一个月后查询要 open 五十多万个文件，而数据总共才 700 GB。
+
+compaction 按小时跑，把每小时的 720 个碎片合成 256 MB 的文件：
+
+```text
+24 GB / 256 MB ≈ 94 个文件/天
+```
+
+从 17280 降到 94，查询侧的元数据开销基本消失。
+
+配套还有两件事常被漏掉：
+
+- **过期快照（expire_snapshots）**：compaction 之后旧文件还被老快照引用着，不过期就一个字节都删不掉，存储只增不减。
+- **清理孤儿文件（remove_orphan_files）**：失败的提交会留下没人引用的数据文件，它们不在任何快照里，只能靠这个命令扫出来。
+
+这三件事——合并、过期、清理——是湖表的日常运维，和「建表」这种一次性动作不同。**没有人跑它们，湖仓半年后就会变成一个又慢又贵的沼泽。**
 
 ## 常见坑
 

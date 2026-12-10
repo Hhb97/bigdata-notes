@@ -95,7 +95,25 @@ RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增
 
 ## 例子：先定状态类型，再定后端，最后定 TTL
 
-这三步决定状态计算的正确性、性能与容量边界。
+先算一笔账，再选后端。需求：按 userId 保存最近 30 天的行为摘要，活跃用户 2000 万，每个 key 的状态约 2 KB。
+
+```text
+状态总量 = 2000 万 × 2 KB ≈ 40 GB
+```
+
+40 GB 这个数字一出来，`HashMapStateBackend` 就直接出局了——它把状态放在 TM 的 JVM 堆上，40 GB 意味着单个 TM 要几十 GB 堆，GC 停顿会先把作业拖垮。剩下的选择是 `EmbeddedRocksDBStateBackend`：状态落本地磁盘，堆里只放索引和缓存。
+
+接着定 TTL。30 天是业务提的，但真正被频繁访问的是最近几天：
+
+| TTL | 状态总量 | 全量上传耗时（按 100 MB/s） |
+| --- | --- | --- |
+| 30 天 | 40 GB | 约 7 分钟 |
+| 7 天 | 约 9 GB | 约 1.5 分钟 |
+| 1 天 | 约 1.3 GB | 约 13 秒 |
+
+把 TTL 从 30 天压到 7 天，状态小了四倍多，受影响的只是「30 天前的老用户第一次回来时摘要要重建」。这个代价通常比扛着 40 GB 状态小得多。
+
+顺序不能反：**先定状态类型**（Keyed 还是 Operator，ValueState 还是 MapState）决定能不能按 key 清理，**再定后端**决定容量天花板，**最后定 TTL** 决定稳态大小。TTL 要是定在最前面，常常会发现状态结构根本不支持按时间清理。
 
 ## 深化：Keyed State 按 key 隔离，状态后端决定性能与规模上限
 
@@ -105,6 +123,50 @@ RocksDB 还支持**增量 Checkpoint**——只上传自上次快照以来新增
 
 > [!TIP] TTL 不是数据清理的万能药
 > 过期删除会改变语义，去重、关联等场景必须先确认过期是否可接受。
+
+## 进阶：一次状态访问，两个后端走的路不一样
+
+同样一行 `state.value()`，换个后端，成本差一到两个数量级：
+
+<figure class="fig">
+<svg viewBox="0 0 760 310" class="dg" role="img" aria-label="图 3：两种状态后端一次 state 访问所经过的路径对比">
+<text class="th" x="380" y="28" text-anchor="middle">同一次状态访问，两个后端走的路不一样</text>
+<rect class="bg" x="30" y="52" width="330" height="160" rx="10"/>
+<text class="th" x="195" y="74" text-anchor="middle">HashMapStateBackend</text>
+<rect class="b1" x="60" y="94" width="270" height="34" rx="7"/>
+<text class="ts" x="195" y="111" text-anchor="middle" dominant-baseline="middle">直接拿到堆上的对象引用</text>
+<text class="ts" x="195" y="152" text-anchor="middle">没有序列化，没有磁盘访问</text>
+<text class="ts" x="195" y="176" text-anchor="middle">上限是 TM 的堆内存</text>
+<text class="ta" x="195" y="200" text-anchor="middle">量级：100 纳秒</text>
+<rect class="bg" x="400" y="52" width="330" height="160" rx="10"/>
+<text class="th" x="565" y="74" text-anchor="middle">EmbeddedRocksDBStateBackend</text>
+<rect class="b2" x="425" y="92" width="280" height="26" rx="6"/>
+<text class="ts" x="565" y="105" text-anchor="middle" dominant-baseline="middle">序列化 key，查 MemTable</text>
+<rect class="b2" x="425" y="124" width="280" height="26" rx="6"/>
+<text class="ts" x="565" y="137" text-anchor="middle" dominant-baseline="middle">未命中则查 BlockCache</text>
+<rect class="b4" x="425" y="156" width="280" height="26" rx="6"/>
+<text class="ts" x="565" y="169" text-anchor="middle" dominant-baseline="middle">再未命中则读 SST 文件</text>
+<text class="ta" x="565" y="200" text-anchor="middle">量级：1 到 10 微秒</text>
+<text class="ta" x="380" y="236" text-anchor="middle">差一到两个数量级，所以调优重点是减少访问次数</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">把整个 Map 塞进 ValueState，每次读写都要序列化整个 Map</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">换成 MapState 之后只动一个 entry，这是最划算的一次改动</text>
+</svg>
+<figcaption>图 3：一次状态访问的真实路径，决定了调优该往哪使劲</figcaption>
+</figure>
+
+`HashMapStateBackend` 的 `value()` 就是一次哈希表查找，拿到的是堆上原来那个对象的引用——不用反序列化，`update()` 也只是把引用放回去。代价是状态全在堆里，规模受限于内存，而且大堆的 Full GC 会直接变成作业停顿。
+
+`EmbeddedRocksDBStateBackend` 的每一次访问都要：序列化 key、查 MemTable、查 BlockCache、必要时读 SST 文件、再反序列化 value。即使全部命中内存，也比堆上访问慢得多。
+
+这条差异决定了 RocksDB 作业的调优方向：**减少访问次数，而不是加机器**。
+
+- 用 `MapState` 比把整个 Map 塞进 `ValueState` 快得多——后者每次读写都要序列化整个 Map。
+- 能合并的读写要合并，循环里反复 `value()` / `update()` 是最常见的性能杀手。
+- 调大 BlockCache、开启 bloom filter 能提高命中率，但改不了「每次都要序列化」这一条。
+
+> [!NOTE] 托管内存不是堆内存
+> RocksDB 的 BlockCache 和 write buffer 走的是 Flink 的托管内存（managed memory），不在 JVM 堆里。调 `taskmanager.memory.managed.fraction` 才有用，调堆大小没用——这是 RocksDB 作业最常见的调错位置。
 
 ## 常见坑
 
