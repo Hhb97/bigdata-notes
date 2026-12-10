@@ -56,6 +56,47 @@ summary: 端到端 Exactly-Once 实战案例：从 CDC 到 Kafka 再到湖表
 > [!NOTE] 故障场景
 > 若在 Checkpoint 完成后、Kafka 事务提交前崩溃：恢复后 Flink 会识别未完成事务并回滚，重放数据后重新提交，避免重复。
 
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：两阶段提交过程中三个崩溃时间点的恢复行为">
+<text class="th" x="380" y="30" text-anchor="middle">在哪一刻崩溃，决定了恢复怎么做</text>
+<rect class="b1" x="40" y="62" width="150" height="36" rx="8"/>
+<text class="ts" x="115" y="80" text-anchor="middle" dominant-baseline="middle">写 Kafka 事务</text>
+<line class="l" x1="190" y1="80" x2="215" y2="80" marker-end="url(#arr)"/>
+<rect class="b2" x="215" y="62" width="150" height="36" rx="8"/>
+<text class="ts" x="290" y="80" text-anchor="middle" dominant-baseline="middle">Checkpoint 完成</text>
+<line class="l" x1="365" y1="80" x2="390" y2="80" marker-end="url(#arr)"/>
+<rect class="b3" x="390" y="62" width="150" height="36" rx="8"/>
+<text class="ts" x="465" y="80" text-anchor="middle" dominant-baseline="middle">提交事务</text>
+<line class="l" x1="540" y1="80" x2="565" y2="80" marker-end="url(#arr)"/>
+<rect class="b5" x="565" y="62" width="155" height="36" rx="8"/>
+<text class="ts" x="642" y="80" text-anchor="middle" dominant-baseline="middle">下游可见</text>
+<line class="ld" x1="205" y1="98" x2="205" y2="128"/>
+<rect class="b4" x="120" y="128" width="170" height="30" rx="7"/>
+<text class="ts" x="205" y="143" text-anchor="middle" dominant-baseline="middle">① 崩在这</text>
+<text class="ts" x="205" y="174" text-anchor="middle">事务未提交，回滚即可</text>
+<line class="ld" x1="380" y1="98" x2="380" y2="128"/>
+<rect class="b4" x="300" y="128" width="170" height="30" rx="7"/>
+<text class="ts" x="385" y="143" text-anchor="middle" dominant-baseline="middle">② 崩在这</text>
+<text class="ts" x="385" y="174" text-anchor="middle">重放后重新提交</text>
+<line class="ld" x1="555" y1="98" x2="555" y2="128"/>
+<rect class="b4" x="480" y="128" width="170" height="30" rx="7"/>
+<text class="ts" x="565" y="143" text-anchor="middle" dominant-baseline="middle">③ 崩在这</text>
+<text class="ts" x="565" y="174" text-anchor="middle">已提交，不会重复</text>
+<rect class="bg" x="40" y="194" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="212" text-anchor="middle" dominant-baseline="middle">关键是 Flink 用 Checkpoint id 识别未完成事务：恢复时先清理再重放</text>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">未提交的事务数据对下游始终不可见，所以三种情况都不会产生重复</text>
+</svg>
+<figcaption>图 2：三个时间点崩，恢复动作不同，但结果都是不重不漏</figcaption>
+</figure>
+
+把崩溃时间点摆在时间轴上，三种情况的恢复动作各不相同，但结果一致：
+
+- **①** Checkpoint 都没完成：事务还没被确认，恢复时回滚掉即可，数据从上一次 Checkpoint 重放。
+- **②** Checkpoint 完成但事务未提交：Flink 按 Checkpoint id 找到这个"悬挂"事务，清理后重放并重新提交。
+- **③** 事务已提交：数据已对下游可见，恢复后不会再写一遍。
+
+支撑这三条的是同一个事实：**未提交的事务数据对下游始终不可见**。所以无论崩在哪，下游要么看到完整结果，要么什么也看不到。
+
 ## 三、验收方法
 
 1. 正常运行写入一批数据，记录下游结果。

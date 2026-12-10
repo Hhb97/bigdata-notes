@@ -55,6 +55,41 @@ summary: 大数据常见故障排查与复盘：积压、倾斜、Checkpoint 失
 4. **验证假设**：通过日志、Savepoint 回放、小流量复现验证。
 5. **先恢复后根因**：紧急时先回滚/扩容恢复服务，再查根因。
 
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：故障排查五步法，紧急时先恢复再查根因">
+<text class="th" x="380" y="30" text-anchor="middle">出事时的顺序：先恢复，再找根因</text>
+<rect class="b1" x="40" y="60" width="200" height="44" rx="9"/>
+<text class="tb" x="140" y="78" text-anchor="middle" dominant-baseline="middle">① 定范围</text>
+<text class="ts" x="140" y="94" text-anchor="middle" dominant-baseline="middle">哪层 / 哪个作业 / 哪个算子</text>
+<line class="l" x1="240" y1="82" x2="265" y2="82" marker-end="url(#arr)"/>
+<rect class="b2" x="265" y="60" width="200" height="44" rx="9"/>
+<text class="tb" x="365" y="78" text-anchor="middle" dominant-baseline="middle">② 看趋势</text>
+<text class="ts" x="365" y="94" text-anchor="middle" dominant-baseline="middle">突变多半跟发布有关</text>
+<line class="l" x1="465" y1="82" x2="490" y2="82" marker-end="url(#arr)"/>
+<rect class="b3" x="490" y="60" width="230" height="44" rx="9"/>
+<text class="tb" x="605" y="78" text-anchor="middle" dominant-baseline="middle">③ 找最慢</text>
+<text class="ts" x="605" y="94" text-anchor="middle" dominant-baseline="middle">沿数据流找瓶颈算子</text>
+<line class="la" x1="605" y1="104" x2="605" y2="122" marker-end="url(#arr-a)"/>
+<rect class="b4" x="490" y="122" width="230" height="44" rx="9"/>
+<text class="tb" x="605" y="140" text-anchor="middle" dominant-baseline="middle">④ 验证假设</text>
+<text class="ts" x="605" y="156" text-anchor="middle" dominant-baseline="middle">日志 / 回放 / 小流量复现</text>
+<line class="la" x1="490" y1="144" x2="465" y2="144" marker-end="url(#arr-a)"/>
+<rect class="b5" x="265" y="122" width="200" height="44" rx="9"/>
+<text class="tb" x="365" y="140" text-anchor="middle" dominant-baseline="middle">⑤ 先恢复</text>
+<text class="ts" x="365" y="156" text-anchor="middle" dominant-baseline="middle">回滚 / 扩容止血</text>
+<line class="la" x1="265" y1="144" x2="240" y2="144" marker-end="url(#arr-a)"/>
+<text class="ta" x="140" y="144" text-anchor="middle">再查根因</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">紧急时第 5 步要提前做：先把服务恢复，根因可以事后慢慢查</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">但事后一定要真的去查——跳过根因的「恢复」会原样复发</text>
+</svg>
+<figcaption>图 2：五步有固定顺序，但第五步可以插队</figcaption>
+</figure>
+
+前四步有固定顺序，第五步可以插队：线上还在流血时，先回滚版本或扩容止血，别在故障现场纠结根因。
+
+但插队之后一定要真的回来查。**跳过根因的"恢复"只是把问题推迟**，同样的故障会在下次流量高峰原样复发，而且那时现场证据已经没了。复盘时除了问"为什么会出",还要问"为什么监控没提前发现"——后者往往才是真正要补的东西。
+
 ## 三、复盘模板
 
 - **时间线**：什么时候发现、什么时候定位、什么时候恢复。

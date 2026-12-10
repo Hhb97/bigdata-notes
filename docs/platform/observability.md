@@ -54,6 +54,54 @@ summary: Flink 监控指标、告警与稳定性实践
 
 每条告警要带 runbook：看哪个面板、可能原因、第一步做什么。
 
+<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 2：四类常见告警各自的第一排查步骤与常见根因">
+<text class="th" x="380" y="30" text-anchor="middle">每条告警都要能回答：第一步看哪里</text>
+<text class="ts" x="130" y="62" text-anchor="middle">告警</text>
+<text class="ts" x="350" y="62" text-anchor="middle">第一步看</text>
+<text class="ts" x="600" y="62" text-anchor="middle">常见根因</text>
+<rect class="b4" x="40" y="76" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="91" text-anchor="middle" dominant-baseline="middle">consumer lag 增长</text>
+<line class="la" x1="220" y1="91" x2="240" y2="91" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="76" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="91" text-anchor="middle" dominant-baseline="middle">backPressure 面板</text>
+<line class="la" x1="460" y1="91" x2="480" y2="91" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="76" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="91" text-anchor="middle" dominant-baseline="middle">下游慢 / 并行度不足 / 倾斜</text>
+<rect class="b4" x="40" y="112" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="127" text-anchor="middle" dominant-baseline="middle">Checkpoint 失败</text>
+<line class="la" x1="220" y1="127" x2="240" y2="127" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="112" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="127" text-anchor="middle" dominant-baseline="middle">时长趋势 + 状态大小</text>
+<line class="la" x1="460" y1="127" x2="480" y2="127" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="112" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="127" text-anchor="middle" dominant-baseline="middle">反压 / 状态过大 / 存储故障</text>
+<rect class="b4" x="40" y="148" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="163" text-anchor="middle" dominant-baseline="middle">Watermark 不推进</text>
+<line class="la" x1="220" y1="163" x2="240" y2="163" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="148" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="163" text-anchor="middle" dominant-baseline="middle">Source 各分区水位</text>
+<line class="la" x1="460" y1="163" x2="480" y2="163" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="148" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="163" text-anchor="middle" dominant-baseline="middle">空闲分区 / 数据断流</text>
+<rect class="b4" x="40" y="184" width="180" height="30" rx="6"/>
+<text class="ts" x="130" y="199" text-anchor="middle" dominant-baseline="middle">作业频繁重启</text>
+<line class="la" x1="220" y1="199" x2="240" y2="199" marker-end="url(#arr-a)"/>
+<rect class="b2" x="240" y="184" width="220" height="30" rx="6"/>
+<text class="ts" x="350" y="199" text-anchor="middle" dominant-baseline="middle">重启原因 + GC 日志</text>
+<line class="la" x1="460" y1="199" x2="480" y2="199" marker-end="url(#arr-a)"/>
+<rect class="b1" x="480" y="184" width="240" height="30" rx="6"/>
+<text class="ts" x="600" y="199" text-anchor="middle" dominant-baseline="middle">资源不足 / OOM / 依赖抖动</text>
+<rect class="bg" x="40" y="222" width="680" height="32" rx="9"/>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">没有 runbook 的告警等于噪音：响半夜也没人知道第一步该做什么</text>
+</svg>
+<figcaption>图 2：告警的价值不在于响，在于响了知道去哪看</figcaption>
+</figure>
+
+**告警的价值不在于响，在于响了之后有人知道去哪看。** 一条只写着「Checkpoint 失败」的告警，半夜叫醒人之后还要从头摸索；写清楚「先看时长趋势和状态大小」，排查就能直接从第二步开始。
+
+配告警时顺手问一句：这条响了，值班的人第一个动作是什么？答不上来，这条告警大概率会在几周后被静音。
+
 ## 三、稳定性实践
 
 - 定期演练故障恢复（杀 TM、重启 JM），验证 Checkpoint 可用。

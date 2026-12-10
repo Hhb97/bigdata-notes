@@ -23,6 +23,44 @@ summary: Flink on Kubernetes 部署模式：Session、Per-Job 与 Application
 > 用户 main 方法在 JobManager 中执行，避免 Client 生成 JobGraph 的本地依赖与环境差异；作业图的生成与提交都在集群侧完成。
 
 <figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：Session、Per-Job 与 Application 三种部署模式的差别">
+<text class="th" x="380" y="30" text-anchor="middle">三种部署模式：JobGraph 在哪里生成</text>
+<rect class="bg" x="40" y="56" width="220" height="140" rx="10"/>
+<text class="th" x="150" y="76" text-anchor="middle">Session</text>
+<rect class="b1" x="60" y="90" width="180" height="28" rx="6"/>
+<text class="ts" x="150" y="104" text-anchor="middle" dominant-baseline="middle">Client 生成图</text>
+<line class="la" x1="150" y1="118" x2="150" y2="132" marker-end="url(#arr-a)"/>
+<rect class="b2" x="60" y="132" width="180" height="28" rx="6"/>
+<text class="ts" x="150" y="146" text-anchor="middle" dominant-baseline="middle">共享 JM / 多作业</text>
+<text class="ts" x="150" y="176" text-anchor="middle">隔离最差，起得最快</text>
+<rect class="bg" x="270" y="56" width="220" height="140" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">Per-Job</text>
+<rect class="b1" x="290" y="90" width="180" height="28" rx="6"/>
+<text class="ts" x="380" y="104" text-anchor="middle" dominant-baseline="middle">Client 生成图</text>
+<line class="la" x1="380" y1="118" x2="380" y2="132" marker-end="url(#arr-a)"/>
+<rect class="b3" x="290" y="132" width="180" height="28" rx="6"/>
+<text class="ts" x="380" y="146" text-anchor="middle" dominant-baseline="middle">独占 JM / 单作业</text>
+<text class="ts" x="380" y="176" text-anchor="middle">隔离好，Client 负担重</text>
+<rect class="bg" x="500" y="56" width="220" height="140" rx="10"/>
+<text class="th" x="610" y="76" text-anchor="middle">Application</text>
+<rect class="b5" x="520" y="90" width="180" height="28" rx="6"/>
+<text class="ts" x="610" y="104" text-anchor="middle" dominant-baseline="middle">JM 内生成图</text>
+<line class="la" x1="610" y1="118" x2="610" y2="132" marker-end="url(#arr-a)"/>
+<rect class="b3" x="520" y="132" width="180" height="28" rx="6"/>
+<text class="ts" x="610" y="146" text-anchor="middle" dominant-baseline="middle">独占 JM / 单应用</text>
+<text class="ta" x="610" y="176" text-anchor="middle">生产推荐</text>
+<rect class="bg" x="40" y="206" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">Application 模式把 main 放进 JM 执行，Client 不再需要本地依赖</text>
+<text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">这消掉了「本地能提交、CI 上提交失败」这类环境差异问题</text>
+</svg>
+<figcaption>图 2：差别就在第一个框——图在客户端生成，还是在集群里生成</figcaption>
+</figure>
+
+三种模式的差别全在第一个框：**JobGraph 是在客户端生成，还是在集群里生成**。
+
+Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能构图，于是本地 JDK 版本、依赖冲突、网络能不能连到集群，都会变成提交失败的原因——「本地能提交、CI 上提交失败」这类问题基本都出在这里。Application Mode 把 main 方法挪进 JobManager 执行，客户端只负责把 jar 丢过去，环境差异就消失了。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：三种部署模式的演进方向">
 <rect class="b1" x="25" y="60" width="150" height="44" rx="9"/>
 <rect class="b2" x="200" y="60" width="160" height="44" rx="9"/>
