@@ -205,6 +205,182 @@ FIG_TROUBLESHOOT_FLOW = '''<figure class="fig">
 <figcaption>图 2：五步有固定顺序，但第五步可以插队</figcaption>
 </figure>'''
 
+FIG_RESOURCE_MODEL = '''<figure class="fig">
+<svg viewBox="0 0 760 308" class="dg" role="img" aria-label="图 3：YARN Container 与 Kubernetes Pod 资源模型语义差异">
+<text class="th" x="380" y="28" text-anchor="middle">同样写 4 核 8 G，两边的含义不一样</text>
+<rect class="bg" x="30" y="52" width="340" height="170" rx="10"/>
+<text class="th" x="200" y="76" text-anchor="middle">YARN Container</text>
+<text class="ts" x="200" y="106" text-anchor="middle">内存：超了直接 kill</text>
+<text class="ts" x="200" y="130" text-anchor="middle">vcore：软约束，可以超用</text>
+<text class="ts" x="200" y="154" text-anchor="middle">调度单位：队列与容量</text>
+<text class="ts" x="200" y="178" text-anchor="middle">空闲时多用几个核没人管</text>
+<text class="ta" x="200" y="204" text-anchor="middle">宽松，但隔离性弱</text>
+<rect class="bg" x="390" y="52" width="340" height="170" rx="10"/>
+<text class="th" x="560" y="76" text-anchor="middle">Kubernetes Pod</text>
+<text class="ts" x="560" y="106" text-anchor="middle">内存：超 limit 才 OOMKill</text>
+<text class="ts" x="560" y="130" text-anchor="middle">CPU：超 limit 被硬节流</text>
+<text class="ts" x="560" y="154" text-anchor="middle">调度单位：节点与 QoS</text>
+<text class="ts" x="560" y="178" text-anchor="middle">request 决定能不能调度上</text>
+<text class="ta" x="560" y="204" text-anchor="middle">严格，但会悄悄变慢</text>
+<text class="ta" x="380" y="240" text-anchor="middle">CPU 从软约束变成硬节流，是迁移后作业变慢的头号原因</text>
+<rect class="bg" x="40" y="254" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="272" text-anchor="middle" dominant-baseline="middle">原来跑得好好的作业，搬过去延迟涨了一截，多半就是它</text>
+<text class="ts" x="380" y="292" text-anchor="middle" dominant-baseline="middle">先把 CPU limit 放开，确认是不是节流，再谈别的调优</text>
+</svg>
+<figcaption>图 3：两边都叫「4 核」，一个是记账单位，一个是真闸门</figcaption>
+</figure>'''
+
+FIG_POD_EPHEMERAL = '''<figure class="fig">
+<svg viewBox="0 0 760 306" class="dg" role="img" aria-label="图 3：Pod 重建时会消失的东西与必须外置的东西">
+<text class="th" x="380" y="28" text-anchor="middle">Pod 随时会被重建，什么必须放在它外面</text>
+<rect class="bg" x="30" y="52" width="330" height="165" rx="10"/>
+<text class="th" x="195" y="76" text-anchor="middle">Pod 里面，重建即丢</text>
+<text class="ts" x="195" y="106" text-anchor="middle">RocksDB 本地状态</text>
+<text class="ts" x="195" y="130" text-anchor="middle">容器内的日志文件</text>
+<text class="ts" x="195" y="154" text-anchor="middle">JM 内存里的作业图</text>
+<text class="ts" x="195" y="178" text-anchor="middle">本地临时文件</text>
+<text class="ta" x="195" y="202" text-anchor="middle">删一次就没了</text>
+<rect class="bg" x="400" y="52" width="330" height="165" rx="10"/>
+<text class="th" x="565" y="76" text-anchor="middle">Pod 外面，必须外置</text>
+<text class="ts" x="565" y="106" text-anchor="middle">Checkpoint 到对象存储</text>
+<text class="ts" x="565" y="130" text-anchor="middle">HA 元数据到 ConfigMap</text>
+<text class="ts" x="565" y="154" text-anchor="middle">日志到采集系统</text>
+<text class="ts" x="565" y="178" text-anchor="middle">指标到监控系统</text>
+<text class="ta" x="565" y="202" text-anchor="middle">重建之后还在</text>
+<text class="ta" x="380" y="238" text-anchor="middle">用 PVC 存 checkpoint，等于把可恢复性绑在一台机器上</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">Pod 漂到别的节点，本地盘就不在了，恢复直接失败</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">判断标准只有一句：随便删一个 TM，作业能不能自己恢复</text>
+</svg>
+<figcaption>图 3：Pod 被重建不是故障，是常态——部署要按常态来设计</figcaption>
+</figure>'''
+
+FIG_LAG_TREND = '''<figure class="fig">
+<svg viewBox="0 0 760 306" class="dg" role="img" aria-label="图 3：三种 lag 曲线与同一条阈值线的关系">
+<text class="th" x="380" y="28" text-anchor="middle">同一条阈值线，三种曲线三种结论</text>
+<rect class="bg" x="27" y="52" width="226" height="160" rx="10"/>
+<text class="th" x="140" y="76" text-anchor="middle">高位但很平</text>
+<line class="ld" x1="50" y1="130" x2="230" y2="130"/>
+<line class="l" x1="52" y1="110" x2="112" y2="107"/>
+<line class="l" x1="112" y1="107" x2="172" y2="111"/>
+<line class="l" x1="172" y1="111" x2="230" y2="108"/>
+<text class="ts" x="140" y="170" text-anchor="middle">一直在阈值之上</text>
+<text class="ta" x="140" y="194" text-anchor="middle">但没有恶化</text>
+<rect class="bg" x="267" y="52" width="226" height="160" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">持续上涨</text>
+<line class="ld" x1="290" y1="130" x2="470" y2="130"/>
+<line class="l" x1="292" y1="148" x2="352" y2="134"/>
+<line class="l" x1="352" y1="134" x2="412" y2="115"/>
+<line class="l" x1="412" y1="115" x2="470" y2="96"/>
+<text class="ts" x="380" y="170" text-anchor="middle">刚穿过阈值还在涨</text>
+<text class="ta" x="380" y="194" text-anchor="middle">真问题</text>
+<rect class="bg" x="507" y="52" width="226" height="160" rx="10"/>
+<text class="th" x="620" y="76" text-anchor="middle">尖峰后回落</text>
+<line class="ld" x1="530" y1="130" x2="710" y2="130"/>
+<line class="l" x1="532" y1="145" x2="588" y2="144"/>
+<line class="l" x1="588" y1="144" x2="610" y2="96"/>
+<line class="l" x1="610" y1="96" x2="640" y2="142"/>
+<line class="l" x1="640" y1="142" x2="710" y2="145"/>
+<text class="ts" x="620" y="170" text-anchor="middle">十分钟就追平了</text>
+<text class="ta" x="620" y="194" text-anchor="middle">一次抖动</text>
+<text class="ta" x="380" y="238" text-anchor="middle">只看绝对值：第一种天天报，第三种报了没用，第二种报得太晚</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">lag 的告警条件是「增长率为正且持续 N 分钟」，不是「大于某个数」</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">每条告警都要配持续时间，否则抖动会把真正的问题淹掉</text>
+</svg>
+<figcaption>图 3：绝对值告诉你落后多少，趋势才告诉你要不要管</figcaption>
+</figure>'''
+
+FIG_BACKFILL_STEPS = '''<figure class="fig">
+<svg viewBox="0 0 760 268" class="dg" role="img" aria-label="图 3：实时链路重跑的四个步骤与各自的风险">
+<text class="th" x="380" y="28" text-anchor="middle">实时链路的重跑，不是重跑一条 SQL</text>
+<rect class="b1" x="30" y="60" width="160" height="50" rx="8"/>
+<text class="ts" x="110" y="76" text-anchor="middle" dominant-baseline="middle">停作业</text>
+<text class="ts" x="110" y="96" text-anchor="middle" dominant-baseline="middle">做一次 savepoint</text>
+<line class="l" x1="190" y1="85" x2="208" y2="85" marker-end="url(#arr)"/>
+<rect class="b2" x="210" y="60" width="160" height="50" rx="8"/>
+<text class="ts" x="290" y="76" text-anchor="middle" dominant-baseline="middle">清下游</text>
+<text class="ts" x="290" y="96" text-anchor="middle" dominant-baseline="middle">删掉要重算的分区</text>
+<line class="l" x1="370" y1="85" x2="388" y2="85" marker-end="url(#arr)"/>
+<rect class="b3" x="390" y="60" width="160" height="50" rx="8"/>
+<text class="ts" x="470" y="76" text-anchor="middle" dominant-baseline="middle">改位点重启</text>
+<text class="ts" x="470" y="96" text-anchor="middle" dominant-baseline="middle">从目标时间开始读</text>
+<line class="l" x1="550" y1="85" x2="568" y2="85" marker-end="url(#arr)"/>
+<rect class="b5" x="570" y="60" width="160" height="50" rx="8"/>
+<text class="ts" x="650" y="76" text-anchor="middle" dominant-baseline="middle">等追平</text>
+<text class="ts" x="650" y="96" text-anchor="middle" dominant-baseline="middle">追 7 天约 1.5 小时</text>
+<rect class="bg" x="30" y="118" width="160" height="56" rx="8"/>
+<text class="ts" x="110" y="138" text-anchor="middle">着急时最容易跳过</text>
+<text class="ts" x="110" y="160" text-anchor="middle">跳过就回不去了</text>
+<rect class="bg" x="210" y="118" width="160" height="56" rx="8"/>
+<text class="ts" x="290" y="138" text-anchor="middle">清错范围 = 数据没了</text>
+<text class="ts" x="290" y="160" text-anchor="middle">先备份再删</text>
+<rect class="bg" x="390" y="118" width="160" height="56" rx="8"/>
+<text class="ts" x="470" y="138" text-anchor="middle">位点对齐业务时间</text>
+<text class="ts" x="470" y="160" text-anchor="middle">不是对齐墙上时间</text>
+<rect class="bg" x="570" y="118" width="160" height="56" rx="8"/>
+<text class="ts" x="650" y="138" text-anchor="middle">期间下游是半成品</text>
+<text class="ts" x="650" y="160" text-anchor="middle">所以要先写影子表</text>
+<text class="ta" x="380" y="200" text-anchor="middle">四步里有三步不可逆，所以要先写 runbook 再动手</text>
+<rect class="bg" x="40" y="214" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="232" text-anchor="middle" dominant-baseline="middle">离线重跑是幂等的，实时重跑会改变下游看到的中间状态</text>
+<text class="ts" x="380" y="252" text-anchor="middle" dominant-baseline="middle">所以每一层都要能单独重算，而不是只能整条链重来</text>
+</svg>
+<figcaption>图 3：三步不可逆，这就是它该写进 runbook 的理由</figcaption>
+</figure>'''
+
+FIG_RECONCILE = '''<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：三个计数点两两对比定位丢数据的环节">
+<text class="th" x="380" y="28" text-anchor="middle">三个计数，两两一比就知道哪一段丢了</text>
+<rect class="b1" x="40" y="62" width="190" height="44" rx="8"/>
+<text class="ts" x="135" y="78" text-anchor="middle" dominant-baseline="middle">源库变更数</text>
+<text class="ts" x="135" y="96" text-anchor="middle" dominant-baseline="middle">binlog 条数</text>
+<rect class="b3" x="285" y="62" width="190" height="44" rx="8"/>
+<text class="ts" x="380" y="78" text-anchor="middle" dominant-baseline="middle">队列消息数</text>
+<text class="ts" x="380" y="96" text-anchor="middle" dominant-baseline="middle">位点差值</text>
+<rect class="b5" x="530" y="62" width="190" height="44" rx="8"/>
+<text class="ts" x="625" y="78" text-anchor="middle" dominant-baseline="middle">结果表行数</text>
+<text class="ts" x="625" y="96" text-anchor="middle" dominant-baseline="middle">去重后再数</text>
+<line class="ld" x1="135" y1="106" x2="135" y2="120"/>
+<line class="ld" x1="380" y1="106" x2="380" y2="120"/>
+<rect class="bg" x="100" y="120" width="320" height="34" rx="8"/>
+<text class="ts" x="260" y="137" text-anchor="middle" dominant-baseline="middle">源库对队列：差了就是采集段丢</text>
+<line class="ld" x1="400" y1="154" x2="400" y2="164"/>
+<line class="ld" x1="625" y1="106" x2="625" y2="164"/>
+<rect class="bg" x="345" y="164" width="330" height="34" rx="8"/>
+<text class="ts" x="510" y="181" text-anchor="middle" dominant-baseline="middle">队列对结果表：差了就是计算或写入丢</text>
+<text class="ta" x="380" y="222" text-anchor="middle">两段都对得上，才算这条链真的没丢数据</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">故障注入做完不对账，等于只验证了「作业能重启」</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">对账要在注入前后各做一次，比的是差值，不是绝对数</text>
+</svg>
+<figcaption>图 3：只比首尾只知道丢了多少，加一个中间点才知道丢在哪</figcaption>
+</figure>'''
+
+FIG_MTTR_DROP = '''<figure class="fig">
+<svg viewBox="0 0 760 274" class="dg" role="img" aria-label="图 3：同类故障三次发生时恢复时长的下降">
+<text class="th" x="380" y="28" text-anchor="middle">同一类故障，第三次应该只花两分钟</text>
+<text class="ts" x="24" y="79" dominant-baseline="middle">第一次</text>
+<rect class="b4" x="150" y="62" width="376" height="34" rx="7"/>
+<text class="ts" x="338" y="79" text-anchor="middle" dominant-baseline="middle">47 分钟</text>
+<text class="ta" x="545" y="84">靠人发现</text>
+<text class="ts" x="24" y="123" dominant-baseline="middle">第二次</text>
+<rect class="b2" x="150" y="106" width="96" height="34" rx="7"/>
+<text class="ts" x="198" y="123" text-anchor="middle" dominant-baseline="middle">12 分钟</text>
+<text class="ta" x="545" y="128">告警发现</text>
+<text class="ts" x="24" y="167" dominant-baseline="middle">第三次</text>
+<rect class="b3" x="150" y="150" width="16" height="34" rx="4"/>
+<text class="ts" x="180" y="167" dominant-baseline="middle">2 分钟</text>
+<text class="ta" x="545" y="172">自动预案</text>
+<text class="ta" x="380" y="206" text-anchor="middle">复盘的产出不是结论，是下一次的 MTTR</text>
+<rect class="bg" x="40" y="220" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">「加强监控」不是改进项，「零吞吐持续 5 分钟告警」才是</text>
+<text class="ts" x="380" y="258" text-anchor="middle" dominant-baseline="middle">每条改进项都要能验收，否则下一次还是 47 分钟</text>
+</svg>
+<figcaption>图 3：衡量复盘的不是写了多少字，是同类故障第二次花了多久</figcaption>
+</figure>'''
+
+
 def gen():
     write(
         'platform/scheduler', '进阶', ['YARN', 'Kubernetes', '资源调度', '大数据平台'],
@@ -263,7 +439,37 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
             ('调度器在大数据栈中的位置是什么？', '处于计算引擎之下、物理资源之上，负责资源分配与应用生命周期管理。'),
         ],
         ('先明确现状与弹性需求，再选调度平台',
-         '调度平台的选择应服务于作业特征与运维能力。'))
+         '''
+一个真实的迁移决策，先把账算清楚再说。
+
+现状：YARN 集群 200 台，白天跑 30 个 Flink 流作业，夜里跑几百个 Spark 批任务。痛点很具体——**夜间批高峰时，流作业的 Checkpoint 开始超时**，因为批任务把 CPU 和网络吃满了。
+
+三个选项：
+
+| 方案 | 要做的事 | 工作量 | 能解决什么 |
+| --- | --- | --- | --- |
+| YARN 队列隔离 | 建独立队列，配最小保障容量 | 约 1 天 | 资源抢占，但隔离粒度有限 |
+| 流作业迁 K8s | 镜像、日志采集、监控三套体系 | 约 2 人月 | 彻底隔离，弹性更好 |
+| 全部迁 K8s | 还要迁 Spark，重做 Shuffle Service | 半年起 | 统一技术栈 |
+
+结论是**先做第一个**：一天的工作量，先看能不能解决八成的问题。观察一个月，如果 Checkpoint 超时消失了，后面两个方案就都不必做。
+
+这个顺序之所以重要，是因为「流作业和批作业抢资源」这个问题，**和调度平台是谁没有必然关系**。YARN 的容量调度器配好最小保障容量，本来就能做隔离；跑去迁 K8s，只是换个地方重新解决同一个问题，而且要先交两人月的学费。
+
+什么时候才真的该迁？两个信号：一是需要按需弹性（流量低谷想秒级缩容，YARN 做不到），二是公司其他服务已经在 K8s 上、运维体系现成。只有「听说 K8s 是趋势」不算信号。'''),
+        ('同样写 4 核 8 G，两边的含义不一样',
+         '''
+迁移时最先撞上、也最难查的，是两边资源模型的语义差异：
+
+''' + FIG_RESOURCE_MODEL + '''
+
+**内存。** YARN 的 Container 内存是硬上限，超了直接被 NodeManager 杀掉，日志里能看到明确的「超出物理内存限制」。K8s 分 request 和 limit 两个值：超过 request 不会怎样，只影响调度和驱逐优先级；超过 limit 才 OOMKill。这意味着同样的内存超用，在 K8s 上**可能根本不报错，只是悄悄让节点变拥挤**。
+
+**CPU。** 这一条是迁移后「作业莫名变慢」的头号原因。YARN 的 vcore 基本是个计数单位，调度时用来算容量，运行时很少真的限制你用多少 CPU——配了 2 vcore 的 Container，机器空闲时跑满 8 个核也没人管。K8s 的 CPU limit 是通过 cgroup 配额实现的**硬节流**：配了 2 核就是 2 核，到了配额强制让出，哪怕整台机器都闲着。
+
+这个差异在 Flink 上尤其明显，因为 Checkpoint 的同步阶段、序列化、GC 都是突发性的 CPU 需求。YARN 上这些尖峰可以借用空闲核，K8s 上它们被节流，表现就是 Checkpoint 耗时变长、延迟抖动变大——而监控上看 CPU 使用率「没满」，因为它被限在配额线上了。
+
+所以迁移后第一步排查永远是：**先把 CPU limit 放宽或去掉，看问题是不是消失**。是的话，再决定是给足配额，还是接受节流并相应调整 Checkpoint 参数。'''))
 
     write(
         'platform/flink-k8s', '进阶', ['Flink on K8s', '部署模式', 'Operator', '稳定性'],
@@ -319,7 +525,43 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
             ('TM 被 OOMKilled 的常见原因是什么？', '容器内存 limit 只按堆设置，未计入元空间、直接内存与线程栈开销。'),
         ],
         ('模式决定隔离性，状态外置决定可恢复性',
-         '理解这两点，才能把 Flink 稳定地跑在 K8s 上。'))
+         '''
+10 个流作业，两种模式的账：
+
+| | Session 模式 | Application 模式 |
+| --- | --- | --- |
+| 集群数 | 1 个，10 个作业共享 | 10 个，各自独立 |
+| JM 开销 | 1 份，约 1 核 2 G | 10 份，约 10 核 20 G |
+| 一个作业 OOM | 打挂 TM，**同 TM 上的作业一起重启** | 只影响自己 |
+| JM 挂掉 | 10 个作业一起受影响 | 只影响 1 个 |
+| 依赖冲突 | 共享 classpath，版本打架 | 各自镜像，互不干涉 |
+
+额外成本是 9 份 JM，大约 9 核 18 G，以今天的机器价格大概不到一台机器。而它买到的是「一个作业的 bug 不会波及另外九个」。生产环境这笔账基本没有争议，所以 **Application Mode 是当前的默认选择**，Per-Job 模式已经废弃。
+
+Session 模式仍然有它的位置：开发和测试环境里作业小、起停频繁、不介意互相影响，共享一个集群能省掉大量启动时间。
+
+第二件事是状态外置，它比模式选择更不能将就：
+
+- **Checkpoint 必须写对象存储或 HDFS**，不能写 PVC。Pod 一旦漂到别的节点，本地盘就不在了。
+- **HA 元数据**（当前 leader、最近一次 Checkpoint 的指针）要走 K8s ConfigMap 或 ZooKeeper。
+- **日志要采集走**。容器删了日志就没了，而故障恢复之后最想看的，恰恰是被删掉的那个容器的日志。'''),
+        ('Pod 被重建的那一刻，哪些东西会消失',
+         '''
+把 Flink 跑在 K8s 上，心智模型要从「一台长期在线的机器」换成「随时会被替换的一次性容器」：
+
+''' + FIG_POD_EPHEMERAL + '''
+
+Pod 被重建的理由很多：节点维护、资源驱逐、滚动升级、健康检查失败，甚至只是集群在自动扩缩容。**这不是故障，是常态。**
+
+于是判断一个部署是不是真的 K8s-ready，只需要问一句：**随便删掉一个 TM Pod，作业能不能自己恢复到正确状态？**
+
+要做到这一点，下面这些必须在 Pod 外面：
+
+- **Checkpoint 数据。** 写 PVC 看起来也能跑，本地盘还更快，但 Pod 漂移后那块盘不跟着走，恢复直接失败。这是最典型的「测试环境好好的，生产一漂移就炸」。
+- **HA 元数据。** 谁是 leader、最近一次成功的 Checkpoint 在哪，存在 ConfigMap 或 ZooKeeper 里，JM Pod 重建后靠它们找回现场。
+- **日志和指标。** 容器删了就没了，而恰恰是被删掉的那个容器的日志最有价值。
+
+RocksDB 的本地状态是个有意思的例外：它在 Pod 里，重建就没了，但这没关系——它只是 Checkpoint 的本地副本，恢复时重新从对象存储拉一份即可。代价是恢复变慢（状态下载往往是恢复时间的第二大段），所以有些部署会用本地 SSD 做缓存加速，但**绝不把它当成唯一的一份**。'''))
 
     write(
         'platform/observability', '深入', ['Flink', '监控', '指标', '告警', '稳定性'],
@@ -380,7 +622,44 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
             ('一条好告警应该包含什么？', '症状触发、分级路由、关联作业与算子信息、runbook 行动指南。'),
         ],
         ('先判是否在处理，再判能否恢复，最后定位瓶颈',
-         '这是流处理监控的基本顺序。'))
+         '''
+三层问题，每层一到两个指标，每条告警都要带「持续时间」：
+
+| 要回答什么 | 指标 | 阈值 | 持续 | 为什么这么定 |
+| --- | --- | --- | --- | --- |
+| 还在不在处理 | numRecordsOutPerSecond | 等于 0 | 5 分钟 | 最硬的信号，但要避开真实低峰 |
+| 落后多少 | records-lag-max | 持续上涨 | 10 分钟 | **绝对值没意义，趋势才有** |
+| 能不能恢复 | lastCheckpointDuration | 超过超时时间的 0.7 倍 | 连续 3 次 | 比失败告警提前发出 |
+| 能不能恢复 | numberOfFailedCheckpoints | 连续 2 次以上 | — | 离作业重启只差一次 |
+| 瓶颈在哪 | backPressuredTimeMsPerSecond | 大于 500 | 15 分钟 | 短时反压本来就是正常的 |
+
+「持续时间」这一列是告警能不能用的关键。不带持续时间的阈值告警，在流作业上几乎必然变成噪音：Checkpoint 偶尔慢一次、反压抖一下、低峰期吞吐掉到零，这些每天都在发生。告警一多就没人看，等真出事的时候，那条关键告警会淹没在三百条历史告警里。
+
+另外注意这几条的**排列顺序本身就是排查顺序**：先确认作业还在不在处理数据，再确认它能不能从故障里恢复，最后才去定位瓶颈在哪一段。顺序反了，常见的场面是对着反压指标调了半天参数，最后发现作业早就在反复重启。
+
+这张表里最容易配错的是 lag——它是最常被拿来做告警的指标，下一节专门说。'''),
+        ('为什么 lag 的绝对值几乎没有参考价值',
+         '''
+三条曲线，同一条阈值线，结论完全不同：
+
+''' + FIG_LAG_TREND + '''
+
+**高位但很平。** 作业一直落后 50 万条，但这个数字一个月没变过。这说明处理能力和上游产出是匹配的，中间只是固定隔着一段缓冲——完全正常。按绝对值告警，这个作业天天在报，报到最后没人看。
+
+**持续上涨。** 刚穿过阈值，斜率没有变缓的迹象。这是真问题：处理能力已经跟不上产出，不干预只会越积越多。但注意，在它穿过阈值**之前**，趋势就已经很明确了——按绝对值告警，这几十分钟的提前量全被浪费掉了。
+
+**尖峰后回落。** 上游一次批量导入造成的突刺，作业用十分钟追平。报了也没有任何动作可做。
+
+所以 lag 的告警条件应该写成「**增长率为正，且持续 N 分钟**」，而不是「大于某个数」：
+
+```text
+deriv(records_lag_max[10m]) > 0  且持续 10 分钟
+```
+
+绝对值仍然有用，但用在别处——用来估「如果现在停了，追平要多久」。这是故障现场决定要不要临时扩容的依据，不是日常告警的依据。
+
+> [!TIP] 一条经验
+> 一个告警如果一个月内触发超过五次而每次都不需要动作，它就该被改掉或删掉。留着它的唯一效果，是让下一条真告警更容易被忽略。'''))
 
     write(
         'practice/realtime-dw', '深入', ['实时数仓', '分层', 'Lambda', '湖仓'],
@@ -440,7 +719,40 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
             ('实时数仓常见的链路设计陷阱是什么？', '每层都建 Topic 导致链路冗长、延迟叠加；DWD 做过多聚合失去明细复用价值。'),
         ],
         ('先定层职责，再定存储，最后定实时离线关系',
-         '这是从零设计实时数仓的正确顺序。'))
+         '''
+四层各自的 SLA 和读者，定清楚了才谈得上「分层」：
+
+| 层 | 延迟 SLA | 存储 | 谁能读 |
+| --- | --- | --- | --- |
+| ODS | 1 分钟 | Iceberg，upsert 写入 | **只有下游作业**，不对人开放 |
+| DWD | 2 分钟 | Iceberg，按天分区 | 分析师、下游作业 |
+| DWS | 5 分钟 | Iceberg 汇总表 | BI、报表 |
+| ADS | 10 秒 | ClickHouse | 应用、大屏 |
+
+最容易被破坏的是第三列。典型反例：大屏嫌 DWD 慢，直接读 ODS 自己算 GMV。短期看很聪明——少一跳，快一分钟。代价有三个：
+
+1. **口径分叉。** DWD 里有退款过滤、测试账号过滤、币种换算，大屏自己算的那份没有。于是大屏和报表又对不上，还是那个老问题。
+2. **ODS 被锁死。** ODS 本来是贴源的，源库加字段、改类型就该跟着变。现在有大屏直接依赖它，每次改都要先问一句「会不会影响大屏」。
+3. **没人知道有这条依赖。** 血缘里看不到，等到真要改 ODS 的那天才发现。
+
+所以顺序是：**先定每层的职责和读者（谁能读、谁不能读），再定存储，最后才定实时和离线怎么融合**。第一步是契约，后两步只是实现——契约没定就去选存储，选出来的一定是错的。'''),
+        ('实时链路的重跑，不是重跑一条 SQL',
+         '''
+离线数仓里「重跑昨天」是件很轻的事：改完 SQL，重新执行一次，覆盖那个分区，完事。它天然幂等，跑错了再跑一次就行。实时链路没有这种奢侈：
+
+''' + FIG_BACKFILL_STEPS + '''
+
+「重算最近 7 天」意味着四个步骤，其中三个不可逆。
+
+**一、停作业。** 必须带 savepoint，否则没法回退到原状态。这一步最容易在着急的时候被跳过，而一旦跳过，后面发现重跑方案不对时就回不去了。
+
+**二、清下游。** 要删掉将被重算的那部分结果。删错范围等于数据直接没了，所以**先备份再删**，哪怕只是改个表名留着。
+
+**三、改位点重启。** 位点要对齐**业务时间**，不是墙上时间——从「7 天前的那个时刻」开始读，而不是「当前时间减 7 天」。有积压的时候这两者差得很远。
+
+**四、等追平。** 7 天 42 亿条数据用 16 个并行度追，大约一个半小时。这段时间下游拿到的是半成品，所以生产上的做法是**先写影子表，追平后再整体切换**。
+
+三步不可逆，所以这件事的正确做法是先写 runbook 再动手，而不是在故障现场边想边敲。更进一步，设计实时数仓时就该考虑它：**每一层都要能单独重算**。如果重算 DWS 必须连带重跑 ODS 和 DWD，那这条链的可维护性已经出问题了。'''))
 
     write(
         'practice/e2e-case', '深入', ['Exactly-Once', '实战案例', '两阶段提交', '幂等'],
@@ -501,7 +813,45 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
             ('为什么链路越短越好？', '每增加一个外部系统就增加一个一致性责任点，链路越长越难保证全局语义。'),
         ],
         ('先画每段职责，再做故障注入验收',
-         '这是把 Exactly-Once 从概念落到生产的唯一路径。'))
+         '''
+每一段的一致性职责，配一个可执行的故障注入和一个可验证的期望：
+
+| 段 | 一致性职责 | 注入什么 | 期望现象 |
+| --- | --- | --- | --- |
+| CDC Source | 位点不丢 | 强杀 CDC 作业 | 恢复后从位点续读，不重不漏 |
+| 队列 | 消息不丢 | 停掉一个 broker | min.insync.replicas 为 2，写入继续 |
+| Flink 计算 | 状态一致 | 杀掉一个 TaskManager | 从 Checkpoint 恢复，结果不变 |
+| Sink | 输出不重 | 恢复后重放一段 | 幂等或两阶段提交，结果表行数不变 |
+
+这张表的价值在于它把「我们做了 Exactly-Once」这句空话，拆成了四个**可以被证伪**的断言。每一条都能在预发环境上按一遍。
+
+验收的方式是对账，不是看日志。注入故障前记一次数，恢复稳定后再记一次：
+
+```text
+源库变更条数  ==  队列消息条数
+队列消息条数  ==  结果表按主键去重后的行数变化
+```
+
+两条都成立，才算这一段真的没问题。只看作业「重启成功了」没有意义——**作业重启成功和数据正确是两件事**，而大多数一致性 bug 恰恰发生在重启成功的作业上。'''),
+        ('三个计数，两两一比就知道哪一段丢了',
+         '''
+故障注入做完必须对账，而对账的技巧在于**取三个点的计数，而不是只比首尾**：
+
+''' + FIG_RECONCILE + '''
+
+只比源库和结果表，你只能知道「丢了 1000 条」，却不知道丢在哪。加一个中间点，问题立刻定位：
+
+- **源库和队列对不上**：丢在采集段。多半是 CDC 位点管理有问题，或者快照与增量的切换处漏了一段。
+- **队列和结果表对不上**：丢在计算或写入段。看 Flink 的 `numRecordsIn` 和 `numRecordsOut` 能进一步缩小到具体算子。
+- **两段都对得上**：这条链真的没丢。
+
+几个实操上的注意点：
+
+**比差值，不比绝对数。** 线上数据一直在变，等你查完源库，队列里又多了几千条。正确做法是取两个时间点的快照比差值：源库条数的增量，对比队列位点的增量。
+
+**结果表要按主键去重后再数。** At-Least-Once 的链路本来就允许重复，直接 count 必然对不上；去重后还对不上，才是真丢了数据。
+
+**对账本身要常态化。** 只在演练时对一次，等于只证明了「演练那天是对的」。成熟的做法是每天跑一次对账作业，差异超过阈值就告警——**它是唯一能发现「悄悄丢数据」的手段**，因为这类问题不会触发任何异常日志，所有作业看上去都健康。'''))
 
     write(
         'practice/troubleshooting', '深入', ['故障排查', '复盘', 'Flink', '数据质量'],
@@ -559,8 +909,54 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
             ('数据结果不一致应从哪些方面排查？', '时间语义（Watermark）、Sink 写入语义（是否 upsert/2PC）、分层口径是否统一。'),
             ('好的复盘应包含什么？', '时间线、影响面、直接根因与系统性原因，以及监控/告警/流程的改进项并沉淀为 runbook。'),
         ],
-        ('把每次故障变成平台能力', '复盘要产出具体的监控补充、告警调整与 runbook，而不是一句「加强监控」的结论。'),
-        ('从救火到少失火', '把高频故障的处置固化为自动预案与演练机制，减少对个人经验的依赖，才是稳定性的长期解法。'))
+        ('把每次故障变成平台能力',
+         '''
+一份填好的复盘，长这样。
+
+**故障**：实时 GMV 大屏停更 47 分钟（14:03 到 14:50）。
+
+| 时间 | 发生了什么 |
+| --- | --- |
+| 14:03 | 某个 TaskManager 所在节点磁盘写满，TM 退出 |
+| 14:03 - 14:21 | 作业反复重启失败，新 TM 调度到同一节点又被写满 |
+| 14:21 | 运营在群里问「大屏怎么不动了」 |
+| 14:35 | 值班同学定位到磁盘问题 |
+| 14:48 | 清理磁盘，作业恢复 |
+| 14:50 | 追平积压，大屏正常 |
+
+**影响**：大屏停更 47 分钟，下游无写入；数据未丢失，Checkpoint 完好。
+
+**根因**：RocksDB 本地目录和系统盘共用，Checkpoint 临时文件累积未清理。
+
+**为什么没早发现**：没有零吞吐告警，是业务方先发现的——前面那 18 分钟的「反复重启」里，监控完全沉默。
+
+**改进项**（这一节是复盘的全部价值所在）：
+
+| 改进 | Owner | 期限 | 怎么验收 |
+| --- | --- | --- | --- |
+| 加一条零吞吐持续 5 分钟的告警 | 张三 | 本周 | 手动停一次作业，看告警是否触发 |
+| RocksDB 目录挪到独立数据盘 | 李四 | 下周 | 确认挂载点已分离 |
+| 节点磁盘使用率超过 85% 告警 | 张三 | 本周 | 造一个测试文件触发一次 |
+| runbook 增加「反复重启」排查小节 | 王五 | 两周 | 新人照着能在 10 分钟内定位 |
+
+注意最后一列。**没有验收方式的改进项等于没有改进项**——「加强监控」「提高重视」这类结论，下一次同样的故障会原样再来一遍。'''),
+        ('从救火到少失火',
+         '''
+衡量复盘有没有效果，不看写了多少字，看**同一类故障第二次发生时花了多久**：
+
+''' + FIG_MTTR_DROP + '''
+
+上面那次磁盘写满用了 47 分钟，其中 18 分钟是「没人知道出事了」，14 分钟是「不知道该查哪里」。这两段正好对应两类改进。
+
+**监控补一条，省掉「发现」的时间。** 零吞吐持续 5 分钟就告警，18 分钟变成 5 分钟。这是最便宜的改进，而且立竿见影。
+
+**runbook 加一节，省掉「定位」的时间。** 「作业反复重启」这个现象，下次按 runbook 走：看 TM 日志的退出原因、看节点磁盘、看 Checkpoint 目录大小。14 分钟变成 3 分钟。
+
+**自动预案，连人都不用叫醒。** 磁盘使用率超阈值就自动清理过期的临时文件，或者直接给该节点打上污点不再调度新 Pod。这一步最贵，但做完之后这类故障的恢复时间接近于零——因为它根本不会升级成故障。
+
+三类改进的优先级就是这个顺序：**先让它能被发现，再让它能被快速定位，最后才考虑自动化**。顺序反了很容易白做——在还没搞清楚故障模式的时候就写自动预案，预案本身往往成为下一次故障的原因。
+
+最后一条，关于复盘的写法：**对事不对人**。时间线里写「14:21 运营发现」，而不是「值班同学 18 分钟没看监控」。这不是客气，是因为真正的问题是监控没报，而不是人没盯。一旦把问题归到人身上，改进项就会停在「加强值班」，而系统一点没变——下个月换个人值班，同样的故障照样来。'''))
 
 if __name__ == '__main__':
     gen()

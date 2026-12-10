@@ -95,7 +95,23 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 
 ## 例子：先明确现状与弹性需求，再选调度平台
 
-调度平台的选择应服务于作业特征与运维能力。
+一个真实的迁移决策，先把账算清楚再说。
+
+现状：YARN 集群 200 台，白天跑 30 个 Flink 流作业，夜里跑几百个 Spark 批任务。痛点很具体——**夜间批高峰时，流作业的 Checkpoint 开始超时**，因为批任务把 CPU 和网络吃满了。
+
+三个选项：
+
+| 方案 | 要做的事 | 工作量 | 能解决什么 |
+| --- | --- | --- | --- |
+| YARN 队列隔离 | 建独立队列，配最小保障容量 | 约 1 天 | 资源抢占，但隔离粒度有限 |
+| 流作业迁 K8s | 镜像、日志采集、监控三套体系 | 约 2 人月 | 彻底隔离，弹性更好 |
+| 全部迁 K8s | 还要迁 Spark，重做 Shuffle Service | 半年起 | 统一技术栈 |
+
+结论是**先做第一个**：一天的工作量，先看能不能解决八成的问题。观察一个月，如果 Checkpoint 超时消失了，后面两个方案就都不必做。
+
+这个顺序之所以重要，是因为「流作业和批作业抢资源」这个问题，**和调度平台是谁没有必然关系**。YARN 的容量调度器配好最小保障容量，本来就能做隔离；跑去迁 K8s，只是换个地方重新解决同一个问题，而且要先交两人月的学费。
+
+什么时候才真的该迁？两个信号：一是需要按需弹性（流量低谷想秒级缩容，YARN 做不到），二是公司其他服务已经在 K8s 上、运维体系现成。只有「听说 K8s 是趋势」不算信号。
 
 ## 深化：YARN 专精大数据，K8s 通用弹性，位置相同模型不同
 
@@ -105,6 +121,43 @@ K8s 以 Pod 为最小调度单元，用 Namespace/ResourceQuota 做多租户隔�
 
 > [!TIP] 容器不等于虚拟机
 > Pod 是短暂实体，作业状态必须外置到持久化存储才能可靠恢复。
+
+## 进阶：同样写 4 核 8 G，两边的含义不一样
+
+迁移时最先撞上、也最难查的，是两边资源模型的语义差异：
+
+<figure class="fig">
+<svg viewBox="0 0 760 308" class="dg" role="img" aria-label="图 3：YARN Container 与 Kubernetes Pod 资源模型语义差异">
+<text class="th" x="380" y="28" text-anchor="middle">同样写 4 核 8 G，两边的含义不一样</text>
+<rect class="bg" x="30" y="52" width="340" height="170" rx="10"/>
+<text class="th" x="200" y="76" text-anchor="middle">YARN Container</text>
+<text class="ts" x="200" y="106" text-anchor="middle">内存：超了直接 kill</text>
+<text class="ts" x="200" y="130" text-anchor="middle">vcore：软约束，可以超用</text>
+<text class="ts" x="200" y="154" text-anchor="middle">调度单位：队列与容量</text>
+<text class="ts" x="200" y="178" text-anchor="middle">空闲时多用几个核没人管</text>
+<text class="ta" x="200" y="204" text-anchor="middle">宽松，但隔离性弱</text>
+<rect class="bg" x="390" y="52" width="340" height="170" rx="10"/>
+<text class="th" x="560" y="76" text-anchor="middle">Kubernetes Pod</text>
+<text class="ts" x="560" y="106" text-anchor="middle">内存：超 limit 才 OOMKill</text>
+<text class="ts" x="560" y="130" text-anchor="middle">CPU：超 limit 被硬节流</text>
+<text class="ts" x="560" y="154" text-anchor="middle">调度单位：节点与 QoS</text>
+<text class="ts" x="560" y="178" text-anchor="middle">request 决定能不能调度上</text>
+<text class="ta" x="560" y="204" text-anchor="middle">严格，但会悄悄变慢</text>
+<text class="ta" x="380" y="240" text-anchor="middle">CPU 从软约束变成硬节流，是迁移后作业变慢的头号原因</text>
+<rect class="bg" x="40" y="254" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="272" text-anchor="middle" dominant-baseline="middle">原来跑得好好的作业，搬过去延迟涨了一截，多半就是它</text>
+<text class="ts" x="380" y="292" text-anchor="middle" dominant-baseline="middle">先把 CPU limit 放开，确认是不是节流，再谈别的调优</text>
+</svg>
+<figcaption>图 3：两边都叫「4 核」，一个是记账单位，一个是真闸门</figcaption>
+</figure>
+
+**内存。** YARN 的 Container 内存是硬上限，超了直接被 NodeManager 杀掉，日志里能看到明确的「超出物理内存限制」。K8s 分 request 和 limit 两个值：超过 request 不会怎样，只影响调度和驱逐优先级；超过 limit 才 OOMKill。这意味着同样的内存超用，在 K8s 上**可能根本不报错，只是悄悄让节点变拥挤**。
+
+**CPU。** 这一条是迁移后「作业莫名变慢」的头号原因。YARN 的 vcore 基本是个计数单位，调度时用来算容量，运行时很少真的限制你用多少 CPU——配了 2 vcore 的 Container，机器空闲时跑满 8 个核也没人管。K8s 的 CPU limit 是通过 cgroup 配额实现的**硬节流**：配了 2 核就是 2 核，到了配额强制让出，哪怕整台机器都闲着。
+
+这个差异在 Flink 上尤其明显，因为 Checkpoint 的同步阶段、序列化、GC 都是突发性的 CPU 需求。YARN 上这些尖峰可以借用空闲核，K8s 上它们被节流，表现就是 Checkpoint 耗时变长、延迟抖动变大——而监控上看 CPU 使用率「没满」，因为它被限在配额线上了。
+
+所以迁移后第一步排查永远是：**先把 CPU limit 放宽或去掉，看问题是不是消失**。是的话，再决定是给足配额，还是接受节流并相应调整 Checkpoint 参数。
 
 ## 常见坑
 

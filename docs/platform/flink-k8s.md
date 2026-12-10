@@ -23,7 +23,7 @@ summary: Flink on Kubernetes 部署模式：Session、Per-Job 与 Application
 > 用户 main 方法在 JobManager 中执行，避免 Client 生成 JobGraph 的本地依赖与环境差异；作业图的生成与提交都在集群侧完成。
 
 <figure class="fig">
-<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：Session、Per-Job 与 Application 三种部署模式的差别">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 1：Session、Per-Job 与 Application 三种部署模式的差别">
 <text class="th" x="380" y="30" text-anchor="middle">三种部署模式：JobGraph 在哪里生成</text>
 <rect class="bg" x="40" y="56" width="220" height="140" rx="10"/>
 <text class="th" x="150" y="76" text-anchor="middle">Session</text>
@@ -53,7 +53,7 @@ summary: Flink on Kubernetes 部署模式：Session、Per-Job 与 Application
 <text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">Application 模式把 main 放进 JM 执行，Client 不再需要本地依赖</text>
 <text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">这消掉了「本地能提交、CI 上提交失败」这类环境差异问题</text>
 </svg>
-<figcaption>图 2：差别就在第一个框——图在客户端生成，还是在集群里生成</figcaption>
+<figcaption>图 1：差别就在第一个框——图在客户端生成，还是在集群里生成</figcaption>
 </figure>
 
 三种模式的差别全在第一个框：**JobGraph 是在客户端生成，还是在集群里生成**。
@@ -61,7 +61,7 @@ summary: Flink on Kubernetes 部署模式：Session、Per-Job 与 Application
 Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能构图，于是本地 JDK 版本、依赖冲突、网络能不能连到集群，都会变成提交失败的原因——「本地能提交、CI 上提交失败」这类问题基本都出在这里。Application Mode 把 main 方法挪进 JobManager 执行，客户端只负责把 jar 丢过去，环境差异就消失了。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：三种部署模式的演进方向">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：三种部署模式的演进方向">
 <rect class="b1" x="25" y="60" width="150" height="44" rx="9"/>
 <rect class="b2" x="200" y="60" width="160" height="44" rx="9"/>
 <rect class="b3" x="385" y="60" width="180" height="44" rx="9"/>
@@ -80,7 +80,7 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">从共享到隔离，从 Client 生成图到集群内生成</text>
 </svg>
-<figcaption>图 1：三种部署模式的演进方向</figcaption>
+<figcaption>图 2：三种部署模式的演进方向</figcaption>
 </figure>
 
 ## 二、关键配置
@@ -98,7 +98,25 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
 
 ## 例子：模式决定隔离性，状态外置决定可恢复性
 
-理解这两点，才能把 Flink 稳定地跑在 K8s 上。
+10 个流作业，两种模式的账：
+
+| | Session 模式 | Application 模式 |
+| --- | --- | --- |
+| 集群数 | 1 个，10 个作业共享 | 10 个，各自独立 |
+| JM 开销 | 1 份，约 1 核 2 G | 10 份，约 10 核 20 G |
+| 一个作业 OOM | 打挂 TM，**同 TM 上的作业一起重启** | 只影响自己 |
+| JM 挂掉 | 10 个作业一起受影响 | 只影响 1 个 |
+| 依赖冲突 | 共享 classpath，版本打架 | 各自镜像，互不干涉 |
+
+额外成本是 9 份 JM，大约 9 核 18 G，以今天的机器价格大概不到一台机器。而它买到的是「一个作业的 bug 不会波及另外九个」。生产环境这笔账基本没有争议，所以 **Application Mode 是当前的默认选择**，Per-Job 模式已经废弃。
+
+Session 模式仍然有它的位置：开发和测试环境里作业小、起停频繁、不介意互相影响，共享一个集群能省掉大量启动时间。
+
+第二件事是状态外置，它比模式选择更不能将就：
+
+- **Checkpoint 必须写对象存储或 HDFS**，不能写 PVC。Pod 一旦漂到别的节点，本地盘就不在了。
+- **HA 元数据**（当前 leader、最近一次 Checkpoint 的指针）要走 K8s ConfigMap 或 ZooKeeper。
+- **日志要采集走**。容器删了日志就没了，而故障恢复之后最想看的，恰恰是被删掉的那个容器的日志。
 
 ## 深化：Application Mode 是当前生产首选，状态外置是稳定前提
 
@@ -108,6 +126,47 @@ Session 和 Per-Job 都要求客户端拿到完整的用户 jar 和依赖才能�
 
 > [!TIP] K8s 的弹性不等于作业自动恢复
 > 作业恢复依赖 Flink 的 Checkpoint 机制，K8s 只负责进程重启与调度。
+
+## 进阶：Pod 被重建的那一刻，哪些东西会消失
+
+把 Flink 跑在 K8s 上，心智模型要从「一台长期在线的机器」换成「随时会被替换的一次性容器」：
+
+<figure class="fig">
+<svg viewBox="0 0 760 306" class="dg" role="img" aria-label="图 3：Pod 重建时会消失的东西与必须外置的东西">
+<text class="th" x="380" y="28" text-anchor="middle">Pod 随时会被重建，什么必须放在它外面</text>
+<rect class="bg" x="30" y="52" width="330" height="165" rx="10"/>
+<text class="th" x="195" y="76" text-anchor="middle">Pod 里面，重建即丢</text>
+<text class="ts" x="195" y="106" text-anchor="middle">RocksDB 本地状态</text>
+<text class="ts" x="195" y="130" text-anchor="middle">容器内的日志文件</text>
+<text class="ts" x="195" y="154" text-anchor="middle">JM 内存里的作业图</text>
+<text class="ts" x="195" y="178" text-anchor="middle">本地临时文件</text>
+<text class="ta" x="195" y="202" text-anchor="middle">删一次就没了</text>
+<rect class="bg" x="400" y="52" width="330" height="165" rx="10"/>
+<text class="th" x="565" y="76" text-anchor="middle">Pod 外面，必须外置</text>
+<text class="ts" x="565" y="106" text-anchor="middle">Checkpoint 到对象存储</text>
+<text class="ts" x="565" y="130" text-anchor="middle">HA 元数据到 ConfigMap</text>
+<text class="ts" x="565" y="154" text-anchor="middle">日志到采集系统</text>
+<text class="ts" x="565" y="178" text-anchor="middle">指标到监控系统</text>
+<text class="ta" x="565" y="202" text-anchor="middle">重建之后还在</text>
+<text class="ta" x="380" y="238" text-anchor="middle">用 PVC 存 checkpoint，等于把可恢复性绑在一台机器上</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">Pod 漂到别的节点，本地盘就不在了，恢复直接失败</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">判断标准只有一句：随便删一个 TM，作业能不能自己恢复</text>
+</svg>
+<figcaption>图 3：Pod 被重建不是故障，是常态——部署要按常态来设计</figcaption>
+</figure>
+
+Pod 被重建的理由很多：节点维护、资源驱逐、滚动升级、健康检查失败，甚至只是集群在自动扩缩容。**这不是故障，是常态。**
+
+于是判断一个部署是不是真的 K8s-ready，只需要问一句：**随便删掉一个 TM Pod，作业能不能自己恢复到正确状态？**
+
+要做到这一点，下面这些必须在 Pod 外面：
+
+- **Checkpoint 数据。** 写 PVC 看起来也能跑，本地盘还更快，但 Pod 漂移后那块盘不跟着走，恢复直接失败。这是最典型的「测试环境好好的，生产一漂移就炸」。
+- **HA 元数据。** 谁是 leader、最近一次成功的 Checkpoint 在哪，存在 ConfigMap 或 ZooKeeper 里，JM Pod 重建后靠它们找回现场。
+- **日志和指标。** 容器删了就没了，而恰恰是被删掉的那个容器的日志最有价值。
+
+RocksDB 的本地状态是个有意思的例外：它在 Pod 里，重建就没了，但这没关系——它只是 Checkpoint 的本地副本，恢复时重新从对象存储拉一份即可。代价是恢复变慢（状态下载往往是恢复时间的第二大段），所以有些部署会用本地 SSD 做缓存加速，但**绝不把它当成唯一的一份**。
 
 ## 常见坑
 

@@ -14,7 +14,7 @@
 ## 学习地图
 
 <figure class="fig">
-<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="大数据学习地图：全景、Flink核心、状态容错、Flink进阶、存储生态、计算引擎、平台运维、实战">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="大数据学习地图：全景、Flink 核心、状态容错、Flink 进阶、存储生态、计算引擎、平台运维、实战">
 <a href="#/start/landscape"><rect class="b1" x="20" y="46" width="165" height="42" rx="9"/><text class="ts" x="102" y="67" text-anchor="middle" dominant-baseline="middle">① 技术全景</text></a>
 <a href="#/flinkcore/architecture"><rect class="b2" x="205" y="46" width="165" height="42" rx="9"/><text class="ts" x="287" y="67" text-anchor="middle" dominant-baseline="middle">② Flink 核心</text></a>
 <a href="#/flinkstate/checkpoint"><rect class="b3" x="390" y="46" width="165" height="42" rx="9"/><text class="ts" x="472" y="67" text-anchor="middle" dominant-baseline="middle">③ 状态与容错</text></a>

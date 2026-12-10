@@ -22,7 +22,7 @@ summary: Flink 窗口、触发器与允许延迟：滚动/滑动/会话窗口与
 **全局窗口（GlobalWindow）**需要自定义触发器才会输出，是 CEP 等场景的基础。
 
 <figure class="fig">
-<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 2：滚动、滑动与会话窗口对同一条流的不同切分">
+<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 1：滚动、滑动与会话窗口对同一条流的不同切分">
 <text class="th" x="380" y="30" text-anchor="middle">同一条流，三种窗口切出来的桶不一样</text>
 <text class="ts" x="40" y="66" dominant-baseline="middle">滚动 5min</text>
 <rect class="b1" x="150" y="52" width="140" height="28" rx="7"/>
@@ -52,7 +52,7 @@ summary: Flink 窗口、触发器与允许延迟：滚动/滑动/会话窗口与
 <text class="ts" x="380" y="240" text-anchor="middle" dominant-baseline="middle">滑动步长越小，窗口数越多——计算量与重叠度成正比</text>
 <text class="ts" x="380" y="260" text-anchor="middle" dominant-baseline="middle">会话窗口长度不固定，状态何时清理取决于数据，容量更难预估</text>
 </svg>
-<figcaption>图 2：滑动窗口的那三条错开的条，就是"一个元素属于多个窗口"</figcaption>
+<figcaption>图 1：滑动窗口的那三条错开的条，就是"一个元素属于多个窗口"</figcaption>
 </figure>
 
 图里滑动窗口那三条错开的条，就是「一个元素属于多个窗口」的直观样子：窗口长度 5 分钟、步长 1 分钟时，每条数据会被放进 5 个窗口，计算量和状态都是滚动窗口的 5 倍。
@@ -60,7 +60,7 @@ summary: Flink 窗口、触发器与允许延迟：滚动/滑动/会话窗口与
 会话窗口的麻烦在于**长度由数据决定**：一个一直活跃的用户，会话可能持续数小时不关闭，状态也就一直留着。做容量评估时要按最坏情况估，不能按平均会话长度。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：窗口计算的四个组件">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：窗口计算的四个组件">
 <rect class="b1" x="20" y="60" width="140" height="40" rx="9"/>
 <rect class="b2" x="185" y="60" width="140" height="40" rx="9"/>
 <rect class="b3" x="350" y="60" width="140" height="40" rx="9"/>
@@ -83,7 +83,7 @@ summary: Flink 窗口、触发器与允许延迟：滚动/滑动/会话窗口与
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">Assigner 决定归属，Trigger 决定时机，函数决定结果</text>
 </svg>
-<figcaption>图 1：窗口计算的四个组件</figcaption>
+<figcaption>图 2：窗口计算的四个组件</figcaption>
 </figure>
 
 ## 二、窗口的组成部分

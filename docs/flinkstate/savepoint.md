@@ -25,7 +25,7 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 > 每次版本升级、并行度调整前先手动做 Savepoint，升级失败可回滚到原版本与状态。
 
 <figure class="fig">
-<svg viewBox="0 0 760 220" class="dg" role="img" aria-label="图 2：用 Savepoint 做版本升级与回退的流程">
+<svg viewBox="0 0 760 220" class="dg" role="img" aria-label="图 1：用 Savepoint 做版本升级与回退的流程">
 <text class="th" x="380" y="30" text-anchor="middle">版本升级：Savepoint 是唯一安全的回退点</text>
 <rect class="b1" x="30" y="62" width="130" height="44" rx="9"/>
 <text class="tb" x="95" y="78" text-anchor="middle" dominant-baseline="middle">① 停止作业</text>
@@ -54,7 +54,7 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 <text class="ts" x="380" y="180" text-anchor="middle" dominant-baseline="middle">没设 UID 时 Flink 按算子位置自动生成，改一行代码就可能错配整个状态</text>
 <text class="ts" x="380" y="200" text-anchor="middle" dominant-baseline="middle">--allowNonRestoredState 能跳过不匹配的状态，但那等于默默丢掉它们</text>
 </svg>
-<figcaption>图 2：升级能不能回退，取决于升级前那一步做没做</figcaption>
+<figcaption>图 1：升级能不能回退，取决于升级前那一步做没做</figcaption>
 </figure>
 
 关键在于**第一步**：升级前那次 `stop-with-savepoint` 决定了后面还有没有退路。省掉它，新版本一旦有问题，旧状态就找不回来了——Checkpoint 虽然也在，但它会被自动清理，格式也不保证跨版本可读。
@@ -62,7 +62,7 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 验证通过之前不要删旧 Savepoint；它是整个升级流程里唯一的回滚凭据。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：Savepoint 支撑升级与迁移的标准流程">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：Savepoint 支撑升级与迁移的标准流程">
 <rect class="b1" x="25" y="60" width="150" height="42" rx="9"/>
 <rect class="b2" x="200" y="60" width="150" height="42" rx="9"/>
 <rect class="b3" x="375" y="60" width="150" height="42" rx="9"/>
@@ -81,7 +81,7 @@ summary: Savepoint 与故障恢复实践：与 Checkpoint 的区别、升级兼�
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">先做快照再变更，失败可回退到旧版本与状态</text>
 </svg>
-<figcaption>图 1：Savepoint 支撑升级与迁移的标准流程</figcaption>
+<figcaption>图 2：Savepoint 支撑升级与迁移的标准流程</figcaption>
 </figure>
 
 ## 二、状态兼容性

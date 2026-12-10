@@ -22,7 +22,7 @@ summary: Flink 端到端 Exactly-Once：Checkpoint 与两阶段提交的协作
 只说「Flink 支持 Exactly-Once」是不完整的，必须说明**哪个环节**。
 
 <figure class="fig">
-<svg viewBox="0 0 760 215" class="dg" role="img" aria-label="图 2：端到端精确一次需要 Source、Flink、Sink 三段同时成立">
+<svg viewBox="0 0 760 215" class="dg" role="img" aria-label="图 1：端到端精确一次需要 Source、Flink、Sink 三段同时成立">
 <text class="th" x="380" y="30" text-anchor="middle">端到端精确一次：三段都成立才成立</text>
 <rect class="b1" x="40" y="60" width="200" height="80" rx="9"/>
 <text class="th" x="140" y="84" text-anchor="middle">① Source</text>
@@ -42,7 +42,7 @@ summary: Flink 端到端 Exactly-Once：Checkpoint 与两阶段提交的协作
 <text class="ts" x="380" y="174" text-anchor="middle" dominant-baseline="middle">任何一段缺失，端到端都不成立——最常见的是 Sink 没做事务或幂等</text>
 <text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">说「Flink 支持 Exactly-Once」时，一定要说清是哪一段</text>
 </svg>
-<figcaption>图 2：这是一条链，不是一个开关</figcaption>
+<figcaption>图 1：这是一条链，不是一个开关</figcaption>
 </figure>
 
 这是一条链，不是一个开关。三段各自要满足的条件不同：
@@ -54,7 +54,7 @@ summary: Flink 端到端 Exactly-Once：Checkpoint 与两阶段提交的协作
 实践中最常缺的是第三段——Flink 侧配了 Exactly-Once，Sink 却是普通的 append 写入，恢复后照样产生重复。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：两阶段提交与 Checkpoint 的协作">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：两阶段提交与 Checkpoint 的协作">
 <rect class="b1" x="25" y="60" width="150" height="44" rx="9"/>
 <rect class="b2" x="200" y="60" width="150" height="44" rx="9"/>
 <rect class="b3" x="375" y="60" width="150" height="44" rx="9"/>
@@ -73,7 +73,7 @@ summary: Flink 端到端 Exactly-Once：Checkpoint 与两阶段提交的协作
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">事务提交必须以 Checkpoint 成功为前提</text>
 </svg>
-<figcaption>图 1：两阶段提交与 Checkpoint 的协作</figcaption>
+<figcaption>图 2：两阶段提交与 Checkpoint 的协作</figcaption>
 </figure>
 
 ## 二、两阶段提交流程
