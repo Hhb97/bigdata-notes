@@ -52,6 +52,37 @@ Trino 可在一条 SQL 中关联多个数据源（如 Hive 事实表 + MySQL 维
 > [!NOTE] 联邦不是万能
 > 跨源 join 的性能受最慢数据源与网络传输限制，高频稳定查询仍应落到统一存储。
 
+<figure class="fig">
+<svg viewBox="0 0 760 300" class="dg" role="img" aria-label="图 2：Trino 用一条 SQL 关联三个不同数据源">
+<text class="th" x="380" y="30" text-anchor="middle">一条 SQL 跨三个源，数据不用先搬到一起</text>
+<rect class="b1" x="250" y="56" width="260" height="38" rx="8"/>
+<text class="tm" x="380" y="75" text-anchor="middle" dominant-baseline="middle">SELECT * FROM hive.o JOIN mysql.u</text>
+<line class="la" x1="380" y1="94" x2="380" y2="116" marker-end="url(#arr-a)"/>
+<rect class="b2" x="280" y="116" width="200" height="34" rx="8"/>
+<text class="ts" x="380" y="133" text-anchor="middle" dominant-baseline="middle">Trino Coordinator</text>
+<line class="la" x1="330" y1="150" x2="160" y2="180" marker-end="url(#arr-a)"/>
+<line class="la" x1="380" y1="150" x2="380" y2="180" marker-end="url(#arr-a)"/>
+<line class="la" x1="430" y1="150" x2="600" y2="180" marker-end="url(#arr-a)"/>
+<rect class="b3" x="60" y="180" width="200" height="34" rx="8"/>
+<text class="ts" x="160" y="197" text-anchor="middle" dominant-baseline="middle">Hive Connector</text>
+<rect class="b3" x="280" y="180" width="200" height="34" rx="8"/>
+<text class="ts" x="380" y="197" text-anchor="middle" dominant-baseline="middle">MySQL Connector</text>
+<rect class="b3" x="500" y="180" width="200" height="34" rx="8"/>
+<text class="ts" x="600" y="197" text-anchor="middle" dominant-baseline="middle">Kafka Connector</text>
+<text class="ts" x="160" y="232" text-anchor="middle">事实表，大</text>
+<text class="ts" x="380" y="232" text-anchor="middle">维表，小</text>
+<text class="ts" x="600" y="232" text-anchor="middle">实时流</text>
+<rect class="bg" x="40" y="244" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="262" text-anchor="middle" dominant-baseline="middle">省掉了把维表 ETL 到数仓的链路，适合临时分析和跨源核对</text>
+<text class="ts" x="380" y="282" text-anchor="middle" dominant-baseline="middle">但跨源 join 的速度由最慢的那个源决定，高频稳定查询还是该落到统一存储</text>
+</svg>
+<figcaption>图 2：省掉的是搬运，付出的是"最慢的源说了算"</figcaption>
+</figure>
+
+省下来的是**搬运**：不必为了一次关联分析，先写个 ETL 把 MySQL 维表同步到数仓。这对临时分析、数据探索和跨系统核对非常合适。
+
+付出的代价是**速度由最慢的源决定**。Hive 侧能并行扫几百个文件，MySQL 侧却只能单连接慢慢拉，整条查询就被它拖住。所以联邦适合"偶尔查一次"，一旦某个查询变成每天跑几百遍的固定需求，还是该把数据落到统一存储里。
+
 ## 三、性能注意点
 
 - 分区裁剪与谓词下推依赖 Connector 能力，选源时要确认下推支持。

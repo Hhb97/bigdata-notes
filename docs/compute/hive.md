@@ -52,6 +52,40 @@ SQL → 解析 → 逻辑计划 → 物理计划 → 提交集群执行。Metast
 > [!WARNING] 分区过细
 > 按高基数字段（如 userId）分区会产生海量小目录与小文件，元数据与查询性能都会被拖垮。
 
+<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 2：Hive 分区分目录、分桶在目录内分文件">
+<text class="th" x="380" y="30" text-anchor="middle">分区是分目录，分桶是目录内分文件</text>
+<rect class="b1" x="310" y="56" width="140" height="32" rx="7"/>
+<text class="ts" x="380" y="72" text-anchor="middle" dominant-baseline="middle">表 orders</text>
+<line class="la" x1="380" y1="88" x2="150" y2="116" marker-end="url(#arr-a)"/>
+<line class="la" x1="380" y1="88" x2="380" y2="116" marker-end="url(#arr-a)"/>
+<line class="la" x1="380" y1="88" x2="610" y2="116" marker-end="url(#arr-a)"/>
+<rect class="b2" x="60" y="116" width="180" height="32" rx="7"/>
+<text class="ts" x="150" y="132" text-anchor="middle" dominant-baseline="middle">dt=2024-01-01</text>
+<rect class="b2" x="290" y="116" width="180" height="32" rx="7"/>
+<text class="ts" x="380" y="132" text-anchor="middle" dominant-baseline="middle">dt=2024-01-02</text>
+<rect class="b2" x="520" y="116" width="180" height="32" rx="7"/>
+<text class="ts" x="610" y="132" text-anchor="middle" dominant-baseline="middle">dt=2024-01-03</text>
+<text class="ts" x="380" y="164" text-anchor="middle">① 分区：按 dt 分目录，查询时裁剪掉无关目录</text>
+<line class="la" x1="380" y1="148" x2="380" y2="176" marker-end="url(#arr-a)"/>
+<rect class="b3" x="200" y="176" width="110" height="30" rx="7"/>
+<text class="ts" x="255" y="191" text-anchor="middle" dominant-baseline="middle">bucket 0</text>
+<rect class="b3" x="325" y="176" width="110" height="30" rx="7"/>
+<text class="ts" x="380" y="191" text-anchor="middle" dominant-baseline="middle">bucket 1</text>
+<rect class="b3" x="450" y="176" width="110" height="30" rx="7"/>
+<text class="ts" x="505" y="191" text-anchor="middle" dominant-baseline="middle">bucket 2</text>
+<text class="ts" x="380" y="222" text-anchor="middle">② 分桶：按 user_id 哈希分文件，join 和采样能少扫很多</text>
+<rect class="bg" x="40" y="232" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="250" text-anchor="middle" dominant-baseline="middle">分区字段基数要低（日期好，userId 灾难）——高基数会造出海量小目录</text>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">分桶数一旦定下就不好改，改了要重写数据</text>
+</svg>
+<figcaption>图 2：分区裁掉的是目录，分桶裁掉的是目录里的文件</figcaption>
+</figure>
+
+两者裁掉的东西不同：**分区裁掉的是目录**（查 1 月 2 日就只进那一个目录），**分桶裁掉的是目录里的文件**（按 user_id join 时，只需要比对编号相同的桶）。
+
+选字段的原则也相反：分区字段要**低基数**（日期、地区），高基数会造出海量小目录；分桶字段要**高基数且分布均匀**（用户 ID），否则桶会严重不均。另外分桶数定下后不好改，改了得重写数据，设计时要按未来数据量预留。
+
 ## 三、离线数仓建模
 
 常见维度建模：事实表（度量事件）+ 维度表（描述属性），配合星型/雪花模型。

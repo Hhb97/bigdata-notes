@@ -24,6 +24,40 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 | SQL 生态 | Flink SQL | Spark SQL（更成熟） |
 
 <figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：微批处理与逐事件处理在延迟上的差别">
+<text class="th" x="380" y="30" text-anchor="middle">微批攒一攒再算，逐条来一条算一条</text>
+<text class="ts" x="40" y="82" dominant-baseline="middle">Spark 微批</text>
+<rect class="b4" x="130" y="66" width="150" height="32" rx="7"/>
+<text class="ts" x="205" y="82" text-anchor="middle" dominant-baseline="middle">攒 1 秒</text>
+<line class="la" x1="280" y1="82" x2="305" y2="82" marker-end="url(#arr-a)"/>
+<rect class="b4" x="305" y="66" width="150" height="32" rx="7"/>
+<text class="ts" x="380" y="82" text-anchor="middle" dominant-baseline="middle">一次性算完</text>
+<line class="la" x1="455" y1="82" x2="480" y2="82" marker-end="url(#arr-a)"/>
+<rect class="b4" x="480" y="66" width="130" height="32" rx="7"/>
+<text class="ts" x="545" y="82" text-anchor="middle" dominant-baseline="middle">输出</text>
+<text class="ta" x="630" y="82" dominant-baseline="middle">延迟≈批间隔</text>
+<text class="ts" x="40" y="142" dominant-baseline="middle">Flink 逐条</text>
+<rect class="b2" x="130" y="126" width="150" height="32" rx="7"/>
+<text class="ts" x="205" y="142" text-anchor="middle" dominant-baseline="middle">来一条</text>
+<line class="la" x1="280" y1="142" x2="305" y2="142" marker-end="url(#arr-a)"/>
+<rect class="b2" x="305" y="126" width="150" height="32" rx="7"/>
+<text class="ts" x="380" y="142" text-anchor="middle" dominant-baseline="middle">立即处理</text>
+<line class="la" x1="455" y1="142" x2="480" y2="142" marker-end="url(#arr-a)"/>
+<rect class="b2" x="480" y="126" width="130" height="32" rx="7"/>
+<text class="ts" x="545" y="142" text-anchor="middle" dominant-baseline="middle">立即输出</text>
+<text class="ta" x="630" y="142" dominant-baseline="middle">延迟≈毫秒级</text>
+<rect class="bg" x="40" y="176" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">微批的延迟下限就是批间隔，调小批间隔会让调度开销占比急升</text>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">所以「Spark 也能实时」没错，但秒级以下和精细事件时间是另一回事</text>
+</svg>
+<figcaption>图 2：延迟差的不是实现快慢，是模型本身的下限</figcaption>
+</figure>
+
+延迟上的差距不是"谁实现得更快"，而是模型本身的下限：微批必须先攒满一个批间隔才能开算，这个间隔就是延迟的地板。把间隔调到 100ms，调度和任务启动的固定开销占比会急剧上升，吞吐反而下降。
+
+所以「Spark 也能做实时」这句话本身没错——秒级场景它完全够用；但秒级以下的延迟要求，以及需要精细事件时间和复杂状态的场景，微批模型会很吃力。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：按需求而非流行度做引擎选型">
 <rect class="b1" x="20" y="60" width="190" height="46" rx="9"/>
 <rect class="b2" x="235" y="60" width="190" height="46" rx="9"/>

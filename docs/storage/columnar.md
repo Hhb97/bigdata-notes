@@ -20,6 +20,49 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 - **向量化**：列式布局便于 CPU 批量处理。
 
 <figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：查三列时行式要扫全部而列式只读三列">
+<text class="th" x="380" y="30" text-anchor="middle">查 3 列时，行式要扫全部，列式只读 3 列</text>
+<text class="ts" x="40" y="76" dominant-baseline="middle">行式</text>
+<rect class="b4" x="150" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="192" y="76" text-anchor="middle" dominant-baseline="middle">c1</text>
+<rect class="b4" x="240" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="282" y="76" text-anchor="middle" dominant-baseline="middle">c2</text>
+<rect class="b4" x="330" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="372" y="76" text-anchor="middle" dominant-baseline="middle">c3</text>
+<rect class="b4" x="420" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="462" y="76" text-anchor="middle" dominant-baseline="middle">c4</text>
+<rect class="b4" x="510" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="552" y="76" text-anchor="middle" dominant-baseline="middle">c5</text>
+<rect class="b4" x="600" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="642" y="76" text-anchor="middle" dominant-baseline="middle">c6</text>
+<text class="ta" x="700" y="76" dominant-baseline="middle">100%</text>
+<text class="ts" x="40" y="130" dominant-baseline="middle">列式</text>
+<rect class="b2" x="150" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="192" y="130" text-anchor="middle" dominant-baseline="middle">c1</text>
+<rect class="b2" x="240" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="282" y="130" text-anchor="middle" dominant-baseline="middle">c2</text>
+<rect class="b2" x="330" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="372" y="130" text-anchor="middle" dominant-baseline="middle">c3</text>
+<rect class="bg" x="420" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="462" y="130" text-anchor="middle" dominant-baseline="middle">c4</text>
+<rect class="bg" x="510" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="552" y="130" text-anchor="middle" dominant-baseline="middle">c5</text>
+<rect class="bg" x="600" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="642" y="130" text-anchor="middle" dominant-baseline="middle">c6</text>
+<text class="ta" x="700" y="130" dominant-baseline="middle">50%</text>
+<text class="ts" x="380" y="168" text-anchor="middle">虚线框的列根本不从磁盘读出来</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">再加上同列数据类型相同、重复度高，字典编码和 RLE 的压缩率远胜行式</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">footer 里的 min/max 还能让整个 Row Group 被跳过，这叫谓词下推</text>
+</svg>
+<figcaption>图 2：列裁剪省的是 IO，压缩省的是空间，下推省的是整块数据</figcaption>
+</figure>
+
+三种收益叠加在一起才是列式的真正优势：**列裁剪省 IO**（不读的列不从磁盘出来）、**压缩省空间**（同列类型相同、重复度高，字典编码和 RLE 效果远好于混合类型的行）、**谓词下推省整块**（footer 里的 min/max 让不满足条件的整个 Row Group 被跳过）。
+
+反过来看也能解释列式不适合什么：逐行的点查和频繁的单行更新，在列式上要拼装多个列块，反而比行式慢。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：从文件到列块再到谓词下推">
 <rect class="b1" x="20" y="60" width="180" height="44" rx="9"/>
 <rect class="b2" x="225" y="60" width="180" height="44" rx="9"/>

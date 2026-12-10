@@ -2,13 +2,182 @@
 """存储与数据湖：HDFS/对象存储、Kafka、列格式、湖表格式、湖仓架构，共 5 篇。"""
 from pagegen import write, fig
 
+# 页内第二张图：手写 SVG（pagegen.fig 只支持单行方块流程图）。
+# 注意 <figure> 内部不能有空行，check.py 会校验。
+FIG_RENAME_COST = '''<figure class="fig">
+<svg viewBox="0 0 760 230" class="dg" role="img" aria-label="图 2：HDFS 与对象存储上 rename 代价的差别">
+<text class="th" x="380" y="30" text-anchor="middle">rename：HDFS 改指针，对象存储搬数据</text>
+<rect class="bg" x="40" y="56" width="330" height="110" rx="10"/>
+<text class="th" x="205" y="78" text-anchor="middle">HDFS</text>
+<rect class="b1" x="60" y="92" width="290" height="30" rx="7"/>
+<text class="ts" x="205" y="107" text-anchor="middle" dominant-baseline="middle">NameNode 改一条元数据</text>
+<text class="ta" x="205" y="144" text-anchor="middle">原子、毫秒级</text>
+<rect class="bg" x="390" y="56" width="330" height="110" rx="10"/>
+<text class="th" x="555" y="78" text-anchor="middle">对象存储</text>
+<rect class="b5" x="410" y="92" width="290" height="30" rx="7"/>
+<text class="ts" x="555" y="107" text-anchor="middle" dominant-baseline="middle">复制全部字节 → 删除原对象</text>
+<text class="ta" x="555" y="144" text-anchor="middle">非原子、随数据量线性增长</text>
+<rect class="bg" x="40" y="176" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">所以在对象存储上提交任务，不能靠「写临时目录再 rename」这套老办法</text>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">表格式层改用「写文件 + 原子换元数据指针」，这正是它存在的理由之一</text>
+</svg>
+<figcaption>图 2：一个改元数据，一个搬字节——差的不是常数，是量级</figcaption>
+</figure>'''
+
+FIG_KAFKA_GROUP = '''<figure class="fig">
+<svg viewBox="0 0 760 270" class="dg" role="img" aria-label="图 2：分区数决定消费者组的并行度上限">
+<text class="th" x="380" y="30" text-anchor="middle">分区数是消费并行度的上限</text>
+<text class="th" x="195" y="60" text-anchor="middle">3 分区 / 2 消费者</text>
+<rect class="b1" x="60" y="76" width="100" height="26" rx="6"/>
+<text class="ts" x="110" y="89" text-anchor="middle" dominant-baseline="middle">P0</text>
+<rect class="b1" x="60" y="108" width="100" height="26" rx="6"/>
+<text class="ts" x="110" y="121" text-anchor="middle" dominant-baseline="middle">P1</text>
+<rect class="b1" x="60" y="140" width="100" height="26" rx="6"/>
+<text class="ts" x="110" y="153" text-anchor="middle" dominant-baseline="middle">P2</text>
+<line class="la" x1="160" y1="89" x2="220" y2="88" marker-end="url(#arr-a)"/>
+<line class="la" x1="160" y1="121" x2="220" y2="98" marker-end="url(#arr-a)"/>
+<line class="la" x1="160" y1="153" x2="220" y2="137" marker-end="url(#arr-a)"/>
+<rect class="b3" x="220" y="76" width="110" height="34" rx="7"/>
+<text class="ts" x="275" y="93" text-anchor="middle" dominant-baseline="middle">C1</text>
+<rect class="b3" x="220" y="120" width="110" height="34" rx="7"/>
+<text class="ts" x="275" y="137" text-anchor="middle" dominant-baseline="middle">C2</text>
+<text class="ts" x="195" y="186" text-anchor="middle">C1 扛 2 个分区，有倾斜</text>
+<line class="ld" x1="385" y1="50" x2="385" y2="214"/>
+<text class="th" x="565" y="60" text-anchor="middle">3 分区 / 4 消费者</text>
+<rect class="b1" x="430" y="76" width="100" height="26" rx="6"/>
+<text class="ts" x="480" y="89" text-anchor="middle" dominant-baseline="middle">P0</text>
+<rect class="b1" x="430" y="108" width="100" height="26" rx="6"/>
+<text class="ts" x="480" y="121" text-anchor="middle" dominant-baseline="middle">P1</text>
+<rect class="b1" x="430" y="140" width="100" height="26" rx="6"/>
+<text class="ts" x="480" y="153" text-anchor="middle" dominant-baseline="middle">P2</text>
+<line class="la" x1="530" y1="89" x2="590" y2="84" marker-end="url(#arr-a)"/>
+<line class="la" x1="530" y1="121" x2="590" y2="116" marker-end="url(#arr-a)"/>
+<line class="la" x1="530" y1="153" x2="590" y2="148" marker-end="url(#arr-a)"/>
+<rect class="b3" x="590" y="70" width="110" height="28" rx="6"/>
+<text class="ts" x="645" y="84" text-anchor="middle" dominant-baseline="middle">C1</text>
+<rect class="b3" x="590" y="102" width="110" height="28" rx="6"/>
+<text class="ts" x="645" y="116" text-anchor="middle" dominant-baseline="middle">C2</text>
+<rect class="b3" x="590" y="134" width="110" height="28" rx="6"/>
+<text class="ts" x="645" y="148" text-anchor="middle" dominant-baseline="middle">C3</text>
+<rect class="b4" x="590" y="166" width="110" height="28" rx="6"/>
+<text class="ts" x="645" y="180" text-anchor="middle" dominant-baseline="middle">C4 空闲</text>
+<text class="ts" x="565" y="210" text-anchor="middle">多出来的消费者分不到分区</text>
+<rect class="bg" x="40" y="222" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">要提高消费并行度，只能先加分区——分区数是硬上限</text>
+<text class="ts" x="380" y="256" text-anchor="middle" dominant-baseline="middle">但分区只能加不能减，且加分区会打乱按 key 的分区归属</text>
+</svg>
+<figcaption>图 2：加消费者加不出并行度，分区数才是那个天花板</figcaption>
+</figure>'''
+
+FIG_COLUMNAR_LAYOUT = '''<figure class="fig">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：查三列时行式要扫全部而列式只读三列">
+<text class="th" x="380" y="30" text-anchor="middle">查 3 列时，行式要扫全部，列式只读 3 列</text>
+<text class="ts" x="40" y="76" dominant-baseline="middle">行式</text>
+<rect class="b4" x="150" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="192" y="76" text-anchor="middle" dominant-baseline="middle">c1</text>
+<rect class="b4" x="240" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="282" y="76" text-anchor="middle" dominant-baseline="middle">c2</text>
+<rect class="b4" x="330" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="372" y="76" text-anchor="middle" dominant-baseline="middle">c3</text>
+<rect class="b4" x="420" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="462" y="76" text-anchor="middle" dominant-baseline="middle">c4</text>
+<rect class="b4" x="510" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="552" y="76" text-anchor="middle" dominant-baseline="middle">c5</text>
+<rect class="b4" x="600" y="62" width="85" height="28" rx="6"/>
+<text class="tm" x="642" y="76" text-anchor="middle" dominant-baseline="middle">c6</text>
+<text class="ta" x="700" y="76" dominant-baseline="middle">100%</text>
+<text class="ts" x="40" y="130" dominant-baseline="middle">列式</text>
+<rect class="b2" x="150" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="192" y="130" text-anchor="middle" dominant-baseline="middle">c1</text>
+<rect class="b2" x="240" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="282" y="130" text-anchor="middle" dominant-baseline="middle">c2</text>
+<rect class="b2" x="330" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="372" y="130" text-anchor="middle" dominant-baseline="middle">c3</text>
+<rect class="bg" x="420" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="462" y="130" text-anchor="middle" dominant-baseline="middle">c4</text>
+<rect class="bg" x="510" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="552" y="130" text-anchor="middle" dominant-baseline="middle">c5</text>
+<rect class="bg" x="600" y="116" width="85" height="28" rx="6"/>
+<text class="tm" x="642" y="130" text-anchor="middle" dominant-baseline="middle">c6</text>
+<text class="ta" x="700" y="130" dominant-baseline="middle">50%</text>
+<text class="ts" x="380" y="168" text-anchor="middle">虚线框的列根本不从磁盘读出来</text>
+<rect class="bg" x="40" y="186" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">再加上同列数据类型相同、重复度高，字典编码和 RLE 的压缩率远胜行式</text>
+<text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">footer 里的 min/max 还能让整个 Row Group 被跳过，这叫谓词下推</text>
+</svg>
+<figcaption>图 2：列裁剪省的是 IO，压缩省的是空间，下推省的是整块数据</figcaption>
+</figure>'''
+
+FIG_SNAPSHOT_COMMIT = '''<figure class="fig">
+<svg viewBox="0 0 760 238" class="dg" role="img" aria-label="图 2：表格式通过原子切换快照指针实现提交与时间旅行">
+<text class="th" x="380" y="30" text-anchor="middle">原子提交：读者要么看到旧快照，要么看到新快照</text>
+<rect class="b1" x="50" y="62" width="150" height="44" rx="9"/>
+<text class="tb" x="125" y="78" text-anchor="middle" dominant-baseline="middle">Snapshot 1</text>
+<text class="ts" x="125" y="96" text-anchor="middle" dominant-baseline="middle">file A, B</text>
+<line class="l" x1="200" y1="84" x2="240" y2="84" marker-end="url(#arr)"/>
+<rect class="b2" x="240" y="62" width="150" height="44" rx="9"/>
+<text class="tb" x="315" y="78" text-anchor="middle" dominant-baseline="middle">Snapshot 2</text>
+<text class="ts" x="315" y="96" text-anchor="middle" dominant-baseline="middle">+ file C</text>
+<line class="l" x1="390" y1="84" x2="430" y2="84" marker-end="url(#arr)"/>
+<rect class="b3" x="430" y="62" width="150" height="44" rx="9"/>
+<text class="tb" x="505" y="78" text-anchor="middle" dominant-baseline="middle">Snapshot 3</text>
+<text class="ts" x="505" y="96" text-anchor="middle" dominant-baseline="middle">- B, + D</text>
+<text class="ta" x="600" y="84" dominant-baseline="middle">当前版本</text>
+<text class="ts" x="125" y="126" text-anchor="middle">旧快照保留</text>
+<text class="ts" x="315" y="126" text-anchor="middle">旧快照保留</text>
+<line class="la" x1="505" y1="144" x2="505" y2="110" marker-end="url(#arr-a)"/>
+<rect class="b4" x="420" y="144" width="170" height="32" rx="7"/>
+<text class="ts" x="505" y="160" text-anchor="middle" dominant-baseline="middle">元数据指针（原子切换）</text>
+<rect class="bg" x="40" y="188" width="680" height="42" rx="9"/>
+<text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">提交就是把指针从 snapshot 2 换成 snapshot 3，这一步是原子的</text>
+<text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">读者在切换前后各自看到完整版本，永远不会读到写了一半的状态</text>
+</svg>
+<figcaption>图 2：旧快照不删，所以既能回滚，也能时间旅行</figcaption>
+</figure>'''
+
+FIG_LAKEHOUSE_LAYERS = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：湖仓分层落在统一存储上，实时与离线写同一张表">
+<text class="th" x="380" y="30" text-anchor="middle">实时与离线写同一张表，而不是两套存储</text>
+<rect class="b1" x="40" y="62" width="160" height="46" rx="9"/>
+<text class="tb" x="120" y="78" text-anchor="middle" dominant-baseline="middle">ODS</text>
+<text class="ts" x="120" y="96" text-anchor="middle" dominant-baseline="middle">原始、可回放</text>
+<line class="l" x1="200" y1="85" x2="225" y2="85" marker-end="url(#arr)"/>
+<rect class="b2" x="225" y="62" width="160" height="46" rx="9"/>
+<text class="tb" x="305" y="78" text-anchor="middle" dominant-baseline="middle">DWD</text>
+<text class="ts" x="305" y="96" text-anchor="middle" dominant-baseline="middle">清洗后明细</text>
+<line class="l" x1="385" y1="85" x2="410" y2="85" marker-end="url(#arr)"/>
+<rect class="b3" x="410" y="62" width="160" height="46" rx="9"/>
+<text class="tb" x="490" y="78" text-anchor="middle" dominant-baseline="middle">DWS</text>
+<text class="ts" x="490" y="96" text-anchor="middle" dominant-baseline="middle">轻度汇总</text>
+<line class="l" x1="570" y1="85" x2="595" y2="85" marker-end="url(#arr)"/>
+<rect class="b5" x="595" y="62" width="125" height="46" rx="9"/>
+<text class="tb" x="657" y="78" text-anchor="middle" dominant-baseline="middle">ADS</text>
+<text class="ts" x="657" y="96" text-anchor="middle" dominant-baseline="middle">应用集市</text>
+<line class="la" x1="120" y1="108" x2="120" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="305" y1="108" x2="305" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="490" y1="108" x2="490" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="657" y1="108" x2="657" y2="124" marker-end="url(#arr-a)"/>
+<rect class="bg" x="40" y="124" width="680" height="56" rx="10"/>
+<text class="th" x="380" y="144" text-anchor="middle">统一湖表存储（Iceberg / Hudi / Delta）</text>
+<text class="ts" x="380" y="166" text-anchor="middle" dominant-baseline="middle">分层靠元数据区分，不靠物理搬迁</text>
+<line class="la" x1="250" y1="190" x2="250" y2="182" marker-end="url(#arr-a)"/>
+<rect class="b4" x="150" y="190" width="200" height="34" rx="7"/>
+<text class="ts" x="250" y="207" text-anchor="middle" dominant-baseline="middle">Flink 实时写：分钟级可见</text>
+<line class="la" x1="510" y1="190" x2="510" y2="182" marker-end="url(#arr-a)"/>
+<rect class="b4" x="410" y="190" width="200" height="34" rx="7"/>
+<text class="ts" x="510" y="207" text-anchor="middle" dominant-baseline="middle">Spark 离线修正：重算全量</text>
+<text class="ta" x="380" y="242" text-anchor="middle">判断标准：同一张表能不能既被实时写、又被离线读</text>
+</svg>
+<figcaption>图 2：两条链路写同一张表，才叫湖仓；写两套表就还是 Lambda</figcaption>
+</figure>'''
+
 def gen():
     write(
         'storage/hdfs-object', '进阶', ['HDFS', '对象存储', 'S3', '存储底座'],
         'HDFS 与对象存储的取舍：架构差异、一致性与在大数据栈中的定位',
         'HDFS 与对象存储的取舍',
         ['HDFS 是移动计算到数据的分布式文件系统；对象存储是廉价、无限扩展的 HTTP 存储。',
-         'HDFS 强一致、适合频繁读写；对象存储高持久低成本，但原子rename与随机写弱。',
+         'HDFS 强一致、适合频繁读写；对象存储高持久低成本，但原子 rename 与随机写弱。',
          '云上数据湖普遍以对象存储为底座，计算引擎通过文件抽象访问。'],
         [
             ('## 一、架构差异', '''
@@ -25,7 +194,13 @@ def gen():
 
 - **列格式分块读取**：Parquet/ORC 可按 footer 与 row group 并行读，避免全文件扫描。
 - **避免频繁 rename**：提交任务时用「写临时目录 + 元数据提交」替代目录 rename（这正是 Iceberg/Hudi 等表格式的价值之一）。
-- **一致性读**：对象存储 list 操作的最终一致性可能导致「刚写的文件看不到」，需要在提交协议层面处理。'''),
+- **一致性读**：对象存储 list 操作的最终一致性可能导致「刚写的文件看不到」，需要在提交协议层面处理。
+
+''' + FIG_RENAME_COST + '''
+
+rename 的差距不是一个常数，而是一个量级：HDFS 只改 NameNode 里的一条元数据，对象存储却要把全部字节复制一遍再删掉原对象，耗时随文件大小线性增长，而且中途失败会留下两份数据。
+
+这解释了为什么 Hive 那套「写临时目录，成功后 rename 到正式目录」的提交协议在对象存储上会慢到不可接受，也解释了 Iceberg/Hudi 为什么要改成「写好数据文件，再原子地换一次元数据指针」。'''),
             ('## 三、选型建议', '''
 - 自建机房、超低延迟访问、强一致需求 → HDFS。
 - 云原生、弹性、成本优先、与湖表格式配合 → 对象存储。
@@ -76,7 +251,13 @@ def gen():
 - **At-Least-Once**：先处理再提交，崩溃可能重复。
 - **Exactly-Once**：幂等生产者 + 事务 + 消费者位点与处理结果在同一个事务中提交。
 
-Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现端到端一致性。'''),
+Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现端到端一致性。
+
+''' + FIG_KAFKA_GROUP + '''
+
+**一个分区同一时刻只能被组内一个消费者消费。** 所以消费者比分区多时，多出来的只能空转；想提高消费并行度，唯一的办法是先加分区。
+
+加分区本身也有代价：分区数**只能增不能减**，而且扩分区会改变 key 的哈希归属，原本落在同一分区的 key 可能分散出去，对依赖分区内有序的下游是破坏性的。容量规划时要留出余量。'''),
             ('## 三、关键运维参数', '''
 - `retention.ms`：保留时长决定可回放的历史窗口，直接影响 Kappa 架构可行性。
 - 分区数：决定最大消费并行度，也影响 broker 负载与文件句柄数。
@@ -118,7 +299,13 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
 
 - **列裁剪**：查询只涉及 3 列，只读这 3 列的数据。
 - **压缩更高效**：同列数据类型相同、重复度高，字典编码与 RLE 效果好。
-- **向量化**：列式布局便于 CPU 批量处理。'''),
+- **向量化**：列式布局便于 CPU 批量处理。
+
+''' + FIG_COLUMNAR_LAYOUT + '''
+
+三种收益叠加在一起才是列式的真正优势：**列裁剪省 IO**（不读的列不从磁盘出来）、**压缩省空间**（同列类型相同、重复度高，字典编码和 RLE 效果远好于混合类型的行）、**谓词下推省整块**（footer 里的 min/max 让不满足条件的整个 Row Group 被跳过）。
+
+反过来看也能解释列式不适合什么：逐行的点查和频繁的单行更新，在列式上要拼装多个列块，反而比行式慢。'''),
             ('## 二、核心概念', '''
 | 概念 | 说明 |
 | --- | --- |
@@ -166,7 +353,13 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
             ('## 一、为什么需要表格式', '''
 直接在对象存储上放 Parquet 文件有三大问题：**无 ACID**（写入中途失败留下脏数据）、**无 schema 演进**（改字段困难）、**无快照隔离**（读写互相干扰）。
 
-表格式通过「数据文件 + 元数据文件 + 提交协议」解决这些问题的同时，保留对象存储的低成本与弹性。'''),
+表格式通过「数据文件 + 元数据文件 + 提交协议」解决这些问题的同时，保留对象存储的低成本与弹性。
+
+''' + FIG_SNAPSHOT_COMMIT + '''
+
+核心机制只有一条：**提交 = 原子地换一次快照指针**。数据文件可以慢慢写、分批写，只要指针没切，读者看到的始终是上一个完整版本；指针一切，新版本整体生效。写到一半失败，指针没动，脏文件就是一堆没人引用的垃圾，清理掉即可。
+
+旧快照默认保留，这同时带来两个能力：**回滚**（指针换回去）和**时间旅行**（直接读旧 snapshot）。代价是要定期做过期清理，否则元数据和孤儿文件会越积越多。'''),
             ('## 二、三者对比', '''
 | 维度 | Iceberg | Hudi | Delta Lake |
 | --- | --- | --- | --- |
@@ -219,7 +412,13 @@ Flink 的 Kafka Connector 把位点作为算子状态纳入 Checkpoint，实现�
 | DWS | 轻度汇总 | 复用度高 |
 | ADS | 应用数据集市 | 面向具体场景 |
 
-与传统数仓不同，湖仓各层通常落在**统一的湖表存储**上，通过元数据管理而非物理搬迁区分层级。'''),
+与传统数仓不同，湖仓各层通常落在**统一的湖表存储**上，通过元数据管理而非物理搬迁区分层级。
+
+''' + FIG_LAKEHOUSE_LAYERS + '''
+
+分层还是那四层，变的是**层与层之间不再需要把数据搬一遍**。ODS 到 ADS 都在同一套湖表上，靠表和元数据区分，省掉了传统数仓里大量的导入导出作业。
+
+这也是判断"是不是真的湖仓"的标准：同一张表能不能既被 Flink 实时写入、又被 Spark 离线重算和 Trino 查询。做不到，就还是实时一套、离线一套的 Lambda，只是换了个名字。'''),
             ('## 二、治理三件套', '''
 - **元数据与血缘**：字段级血缘让变更影响可评估，表结构可发现。
 - **数据质量**：空值率、唯一性、波动检测；在进入下游前拦截脏数据。
