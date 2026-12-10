@@ -23,6 +23,46 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 与传统数仓不同，湖仓各层通常落在**统一的湖表存储**上，通过元数据管理而非物理搬迁区分层级。
 
 <figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：湖仓分层落在统一存储上，实时与离线写同一张表">
+<text class="th" x="380" y="30" text-anchor="middle">实时与离线写同一张表，而不是两套存储</text>
+<rect class="b1" x="40" y="62" width="160" height="46" rx="9"/>
+<text class="tb" x="120" y="78" text-anchor="middle" dominant-baseline="middle">ODS</text>
+<text class="ts" x="120" y="96" text-anchor="middle" dominant-baseline="middle">原始、可回放</text>
+<line class="l" x1="200" y1="85" x2="225" y2="85" marker-end="url(#arr)"/>
+<rect class="b2" x="225" y="62" width="160" height="46" rx="9"/>
+<text class="tb" x="305" y="78" text-anchor="middle" dominant-baseline="middle">DWD</text>
+<text class="ts" x="305" y="96" text-anchor="middle" dominant-baseline="middle">清洗后明细</text>
+<line class="l" x1="385" y1="85" x2="410" y2="85" marker-end="url(#arr)"/>
+<rect class="b3" x="410" y="62" width="160" height="46" rx="9"/>
+<text class="tb" x="490" y="78" text-anchor="middle" dominant-baseline="middle">DWS</text>
+<text class="ts" x="490" y="96" text-anchor="middle" dominant-baseline="middle">轻度汇总</text>
+<line class="l" x1="570" y1="85" x2="595" y2="85" marker-end="url(#arr)"/>
+<rect class="b5" x="595" y="62" width="125" height="46" rx="9"/>
+<text class="tb" x="657" y="78" text-anchor="middle" dominant-baseline="middle">ADS</text>
+<text class="ts" x="657" y="96" text-anchor="middle" dominant-baseline="middle">应用集市</text>
+<line class="la" x1="120" y1="108" x2="120" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="305" y1="108" x2="305" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="490" y1="108" x2="490" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="657" y1="108" x2="657" y2="124" marker-end="url(#arr-a)"/>
+<rect class="bg" x="40" y="124" width="680" height="56" rx="10"/>
+<text class="th" x="380" y="144" text-anchor="middle">统一湖表存储（Iceberg / Hudi / Delta）</text>
+<text class="ts" x="380" y="166" text-anchor="middle" dominant-baseline="middle">分层靠元数据区分，不靠物理搬迁</text>
+<line class="la" x1="250" y1="190" x2="250" y2="182" marker-end="url(#arr-a)"/>
+<rect class="b4" x="150" y="190" width="200" height="34" rx="7"/>
+<text class="ts" x="250" y="207" text-anchor="middle" dominant-baseline="middle">Flink 实时写：分钟级可见</text>
+<line class="la" x1="510" y1="190" x2="510" y2="182" marker-end="url(#arr-a)"/>
+<rect class="b4" x="410" y="190" width="200" height="34" rx="7"/>
+<text class="ts" x="510" y="207" text-anchor="middle" dominant-baseline="middle">Spark 离线修正：重算全量</text>
+<text class="ta" x="380" y="242" text-anchor="middle">判断标准：同一张表能不能既被实时写、又被离线读</text>
+</svg>
+<figcaption>图 2：两条链路写同一张表，才叫湖仓；写两套表就还是 Lambda</figcaption>
+</figure>
+
+分层还是那四层，变的是**层与层之间不再需要把数据搬一遍**。ODS 到 ADS 都在同一套湖表上，靠表和元数据区分，省掉了传统数仓里大量的导入导出作业。
+
+这也是判断"是不是真的湖仓"的标准：同一张表能不能既被 Flink 实时写入、又被 Spark 离线重算和 Trino 查询。做不到，就还是实时一套、离线一套的 Lambda，只是换了个名字。
+
+<figure class="fig">
 <svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：湖仓分层，各层共享统一湖表存储">
 <rect class="b1" x="20" y="60" width="150" height="44" rx="9"/>
 <rect class="b2" x="195" y="60" width="150" height="44" rx="9"/>

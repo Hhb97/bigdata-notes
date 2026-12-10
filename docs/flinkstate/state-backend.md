@@ -1,7 +1,7 @@
 ---
 level: 深入
 tags: [Flink, 状态, StateBackend, RocksDB]
-summary: Flink 状态管理：Keyed State 类型、状态后端对比与状态TTL
+summary: Flink 状态管理：Keyed State 类型、状态后端对比与状态 TTL
 ---
 
 # 状态管理：Keyed State 与状态后端

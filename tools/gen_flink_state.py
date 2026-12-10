@@ -126,7 +126,7 @@ FIG_SAVEPOINT_UPGRADE = '''<figure class="fig">
 def gen():
     write(
         'flinkstate/state-backend', '深入', ['Flink', '状态', 'StateBackend', 'RocksDB'],
-        'Flink 状态管理：Keyed State 类型、状态后端对比与状态TTL',
+        'Flink 状态管理：Keyed State 类型、状态后端对比与状态 TTL',
         '状态管理：Keyed State 与状态后端',
         ['有状态计算是流处理区别于无状态转换的核心；窗口聚合、去重、关联都依赖状态。',
          'Keyed State 按 key 隔离，只能用于 keyBy 之后的流；算子状态作用范围是整个算子实例。',

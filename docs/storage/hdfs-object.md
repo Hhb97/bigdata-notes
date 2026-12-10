@@ -8,7 +8,7 @@ summary: HDFS 与对象存储的取舍：架构差异、一致性与在大数据
 
 > [!ABSTRACT] 一句话版本
 > - HDFS 是移动计算到数据的分布式文件系统；对象存储是廉价、无限扩展的 HTTP 存储。
-> - HDFS 强一致、适合频繁读写；对象存储高持久低成本，但原子rename与随机写弱。
+> - HDFS 强一致、适合频繁读写；对象存储高持久低成本，但原子 rename 与随机写弱。
 > - 云上数据湖普遍以对象存储为底座，计算引擎通过文件抽象访问。
 
 ## 一、架构差异
@@ -52,6 +52,30 @@ summary: HDFS 与对象存储的取舍：架构差异、一致性与在大数据
 - **列格式分块读取**：Parquet/ORC 可按 footer 与 row group 并行读，避免全文件扫描。
 - **避免频繁 rename**：提交任务时用「写临时目录 + 元数据提交」替代目录 rename（这正是 Iceberg/Hudi 等表格式的价值之一）。
 - **一致性读**：对象存储 list 操作的最终一致性可能导致「刚写的文件看不到」，需要在提交协议层面处理。
+
+<figure class="fig">
+<svg viewBox="0 0 760 230" class="dg" role="img" aria-label="图 2：HDFS 与对象存储上 rename 代价的差别">
+<text class="th" x="380" y="30" text-anchor="middle">rename：HDFS 改指针，对象存储搬数据</text>
+<rect class="bg" x="40" y="56" width="330" height="110" rx="10"/>
+<text class="th" x="205" y="78" text-anchor="middle">HDFS</text>
+<rect class="b1" x="60" y="92" width="290" height="30" rx="7"/>
+<text class="ts" x="205" y="107" text-anchor="middle" dominant-baseline="middle">NameNode 改一条元数据</text>
+<text class="ta" x="205" y="144" text-anchor="middle">原子、毫秒级</text>
+<rect class="bg" x="390" y="56" width="330" height="110" rx="10"/>
+<text class="th" x="555" y="78" text-anchor="middle">对象存储</text>
+<rect class="b5" x="410" y="92" width="290" height="30" rx="7"/>
+<text class="ts" x="555" y="107" text-anchor="middle" dominant-baseline="middle">复制全部字节 → 删除原对象</text>
+<text class="ta" x="555" y="144" text-anchor="middle">非原子、随数据量线性增长</text>
+<rect class="bg" x="40" y="176" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">所以在对象存储上提交任务，不能靠「写临时目录再 rename」这套老办法</text>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">表格式层改用「写文件 + 原子换元数据指针」，这正是它存在的理由之一</text>
+</svg>
+<figcaption>图 2：一个改元数据，一个搬字节——差的不是常数，是量级</figcaption>
+</figure>
+
+rename 的差距不是一个常数，而是一个量级：HDFS 只改 NameNode 里的一条元数据，对象存储却要把全部字节复制一遍再删掉原对象，耗时随文件大小线性增长，而且中途失败会留下两份数据。
+
+这解释了为什么 Hive 那套「写临时目录，成功后 rename 到正式目录」的提交协议在对象存储上会慢到不可接受，也解释了 Iceberg/Hudi 为什么要改成「写好数据文件，再原子地换一次元数据指针」。
 
 ## 三、选型建议
 
