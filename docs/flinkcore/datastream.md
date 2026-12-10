@@ -109,7 +109,29 @@ summary: DataStream API 与算子链：转换算子、keyBy 语义、算子链�
 
 ## 例子：先判数据分布，再看并行度，最后决定是否成链
 
-这三点决定了一个 DataStream 作业的物理形态与性能特征。
+把一段很常见的代码画成物理形态：
+
+```text
+env.addSource(kafka).setParallelism(6)    // source
+   .map(parse).setParallelism(6)          // map
+   .keyBy(e -> e.userId)
+   .reduce(merge).setParallelism(6)       // reduce
+   .filter(x -> x.amount > 0)             // filter，并行度继承 6
+   .addSink(ch).setParallelism(2)         // sink
+```
+
+逐个边界判断：
+
+| 边界 | 并行度 | 转发方式 | 结果 |
+| --- | --- | --- | --- |
+| source → map | 6 → 6 | forward | 成链 |
+| map → reduce | 6 → 6 | **keyBy（hash 分区）** | 断链，要按 key 重分布 |
+| reduce → filter | 6 → 6 | forward | 成链 |
+| filter → sink | 6 → 2 | rebalance | 断链，并行度不同 |
+
+成链的结果是三个 Task：`source+map`、`reduce+filter`、`sink`。有两处断链，就有两处序列化与网络传输。
+
+最常见的误判是以为「并行度都是 6 就一定成链」。`keyBy` 的存在和并行度无关——它必须把相同 key 的记录送到同一个子任务，这是**语义要求**，并行度再怎么对齐也省不掉这次 shuffle。
 
 ## 深化：keyBy 是分区不是聚合，算子链受并行度与转发模式约束
 
@@ -119,6 +141,51 @@ summary: DataStream API 与算子链：转换算子、keyBy 语义、算子链�
 
 > [!TIP] 并行度不同一定不成链
 > 算子链要求上下游并行度一致；并行度变化必然引入重分区，链被打断。
+
+## 进阶：断链一次，要付出什么
+
+成链和不成链，差的不是一点点开销：
+
+<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 3：算子成链与断链时每条记录经过的路径对比">
+<text class="th" x="380" y="28" text-anchor="middle">链断在哪里，序列化就出现在哪里</text>
+<text class="ts" x="24" y="80" dominant-baseline="middle">成链</text>
+<rect class="b1" x="90" y="62" width="120" height="36" rx="8"/>
+<text class="ts" x="150" y="80" text-anchor="middle" dominant-baseline="middle">map</text>
+<text class="ts" x="255" y="68" text-anchor="middle">方法调用</text>
+<line class="l" x1="212" y1="84" x2="298" y2="84" marker-end="url(#arr)"/>
+<rect class="b3" x="300" y="62" width="120" height="36" rx="8"/>
+<text class="ts" x="360" y="80" text-anchor="middle" dominant-baseline="middle">filter</text>
+<text class="ta" x="560" y="80" text-anchor="middle">同一线程内传引用，0 次序列化</text>
+<line class="ld" x1="24" y1="112" x2="736" y2="112"/>
+<text class="ts" x="24" y="160" dominant-baseline="middle">未成链</text>
+<rect class="b1" x="90" y="142" width="100" height="36" rx="8"/>
+<text class="ts" x="140" y="160" text-anchor="middle" dominant-baseline="middle">map</text>
+<line class="l" x1="190" y1="160" x2="210" y2="160" marker-end="url(#arr)"/>
+<rect class="b2" x="210" y="142" width="96" height="36" rx="8"/>
+<text class="ts" x="258" y="160" text-anchor="middle" dominant-baseline="middle">序列化</text>
+<line class="l" x1="306" y1="160" x2="326" y2="160" marker-end="url(#arr)"/>
+<rect class="b4" x="326" y="142" width="110" height="36" rx="8"/>
+<text class="ts" x="381" y="160" text-anchor="middle" dominant-baseline="middle">网络 buffer</text>
+<line class="l" x1="436" y1="160" x2="456" y2="160" marker-end="url(#arr)"/>
+<rect class="b2" x="456" y="142" width="108" height="36" rx="8"/>
+<text class="ts" x="510" y="160" text-anchor="middle" dominant-baseline="middle">反序列化</text>
+<line class="l" x1="564" y1="160" x2="584" y2="160" marker-end="url(#arr)"/>
+<rect class="b3" x="584" y="142" width="100" height="36" rx="8"/>
+<text class="ts" x="634" y="160" text-anchor="middle" dominant-baseline="middle">filter</text>
+<text class="ta" x="380" y="196" text-anchor="middle">每条记录都要走一遍，跨 TM 时还要过网络</text>
+<rect class="bg" x="40" y="210" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="228" text-anchor="middle" dominant-baseline="middle">keyBy、rebalance、并行度不同，这三种情况都会断链</text>
+<text class="ts" x="380" y="248" text-anchor="middle" dominant-baseline="middle">断链不等于错，但每断一次都要为序列化和网络各付一次钱</text>
+</svg>
+<figcaption>图 3：成链是方法调用，断链是一整套序列化加网络</figcaption>
+</figure>
+
+成链时上下游是**同一个线程里的方法调用**，对象直接传引用，没有序列化、没有拷贝、没有网络。断链之后每条记录都要走完整的一套：序列化成字节、写进网络 buffer、（可能跨机器）传输、再反序列化成对象。
+
+这解释了两件事。第一，为什么 `disableChaining()` 要慎用——它换来的是「这个算子能单独看指标」，付出的是整条流的序列化成本。第二，为什么序列化器选型重要：POJO 和 Tuple 有专用序列化器，退化成 Kryo 的类型会慢好几倍，但这个代价只在断链的边界上才付，链内部完全感知不到。
+
+反过来说，如果某个算子确实很重（比如要调外部接口），把它单独拆出来反而是对的：这时它的处理时间远大于序列化开销，而单独成 Task 之后它可以独立扩并行度。**判断标准是两边的量级，不是「链越长越好」。**
 
 ## 常见坑
 

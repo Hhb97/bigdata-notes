@@ -106,7 +106,18 @@ summary: 大数据平台的分层架构：采集、存储、计算、服务与�
 
 ## 例子：数据流与控制流分离，治理横切所有层
 
-这是平台可维护性的关键设计原则，也是排查问题时的思考框架。
+「实时大屏的 GMV 比离线报表少了 3%」——按层排查，每层只问一个**能被验证**的问题：
+
+| 层 | 问什么 | 怎么验 | 这次的结果 |
+| --- | --- | --- | --- |
+| 采集 | 源头少没少 | 比对 binlog 条数与 Kafka topic 的消息数 | 一致，排除 |
+| 存储 | 读的是不是该读的那一段 | 查消费位点落在哪个时间区间 | 一致，排除 |
+| 计算 | 逻辑和离线是不是一套 | diff 两边的过滤条件 | **实时漏了「补单」这一类订单** |
+| 服务 | 查到的是不是最新值 | 直接查 ClickHouse 原始表与大屏对比 | 一致，排除 |
+
+四层里有三层十分钟就能排除，剩下的那一层才值得花时间。**分层排查省的不是找到答案的时间，是不必同时怀疑四件事的精力。**
+
+反过来，不分层的排查长这样：「会不会是 Kafka 丢了？会不会是 Flink 状态不对？会不会是 ClickHouse 缓存？」——三个假设互相纠缠，查哪个都查不干净，最后往往靠重启碰运气。
 
 ## 深化：先分层定位，再深入某一层
 
@@ -116,6 +127,64 @@ summary: 大数据平台的分层架构：采集、存储、计算、服务与�
 
 > [!TIP] 平台不是组件堆叠
 > 把组件按职责分层并定义层间契约，才能避免数据沼泽与重复建设。
+
+## 进阶：层间契约具体长什么样
+
+「层间用 schema 与协议解耦」听起来很抽象，落到实处就是四个边界上各有一张可以写进文档的约定表：
+
+<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 3：平台四个层间边界上各自的契约内容">
+<text class="th" x="380" y="28" text-anchor="middle">四个边界，四张可以写进文档的约定表</text>
+<rect class="b1" x="20" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="80" y="76" text-anchor="middle" dominant-baseline="middle">源系统</text>
+<rect class="b2" x="170" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="230" y="76" text-anchor="middle" dominant-baseline="middle">采集层</text>
+<rect class="b3" x="320" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="380" y="76" text-anchor="middle" dominant-baseline="middle">存储层</text>
+<rect class="b4" x="470" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="530" y="76" text-anchor="middle" dominant-baseline="middle">计算层</text>
+<rect class="b5" x="620" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="680" y="76" text-anchor="middle" dominant-baseline="middle">服务层</text>
+<line class="l" x1="140" y1="76" x2="170" y2="76" marker-end="url(#arr)"/>
+<line class="l" x1="290" y1="76" x2="320" y2="76" marker-end="url(#arr)"/>
+<line class="l" x1="440" y1="76" x2="470" y2="76" marker-end="url(#arr)"/>
+<line class="l" x1="590" y1="76" x2="620" y2="76" marker-end="url(#arr)"/>
+<line class="ld" x1="155" y1="96" x2="104" y2="112"/>
+<line class="ld" x1="305" y1="96" x2="288" y2="112"/>
+<line class="ld" x1="455" y1="96" x2="472" y2="112"/>
+<line class="ld" x1="605" y1="96" x2="656" y2="112"/>
+<rect class="bg" x="18" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="104" y="132" text-anchor="middle">源到采集</text>
+<text class="ts" x="104" y="154" text-anchor="middle" dominant-baseline="middle">变更语义：增删改</text>
+<text class="ts" x="104" y="172" text-anchor="middle" dominant-baseline="middle">主键与前后镜像</text>
+<text class="ts" x="104" y="190" text-anchor="middle" dominant-baseline="middle">不丢、可重放</text>
+<rect class="bg" x="202" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="288" y="132" text-anchor="middle">采集到存储</text>
+<text class="ts" x="288" y="154" text-anchor="middle" dominant-baseline="middle">topic 与分区键</text>
+<text class="ts" x="288" y="172" text-anchor="middle" dominant-baseline="middle">schema 版本</text>
+<text class="ts" x="288" y="190" text-anchor="middle" dominant-baseline="middle">保留期与位点</text>
+<rect class="bg" x="386" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="472" y="132" text-anchor="middle">存储到计算</text>
+<text class="ts" x="472" y="154" text-anchor="middle" dominant-baseline="middle">表格式与分区</text>
+<text class="ts" x="472" y="172" text-anchor="middle" dominant-baseline="middle">快照与时间旅行</text>
+<text class="ts" x="472" y="190" text-anchor="middle" dominant-baseline="middle">读取并发上限</text>
+<rect class="bg" x="570" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="656" y="132" text-anchor="middle">计算到服务</text>
+<text class="ts" x="656" y="154" text-anchor="middle" dominant-baseline="middle">结果表结构</text>
+<text class="ts" x="656" y="172" text-anchor="middle" dominant-baseline="middle">更新语义：upsert</text>
+<text class="ts" x="656" y="190" text-anchor="middle" dominant-baseline="middle">延迟与并发 SLA</text>
+<rect class="bg" x="40" y="210" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="228" text-anchor="middle" dominant-baseline="middle">检验一个边界有没有真契约：上游能不能不通知下游就换实现</text>
+<text class="ts" x="380" y="248" text-anchor="middle" dominant-baseline="middle">答案是「不能」的地方，那里只有耦合，没有分层</text>
+</svg>
+<figcaption>图 3：契约不是文档里的客套话，是「能不能替换」的硬指标</figcaption>
+</figure>
+
+契约的价值要到**替换**的时候才体现出来。采集层从 Flume 换成 Debezium，只要出来的消息仍然是同样的 schema、同样的分区键、同样的可重放保证，下游一行代码都不用改；反过来，如果下游代码里写死了「第 3 个字段是订单号，因为 Flume 就是这么排的」，那这不是分层，只是把代码放在了不同的目录里。
+
+判断一个边界有没有真契约，有个很简单的检验：**上游能不能在不通知下游的前提下换实现？** 答案是「不能」的地方，那里就没有契约，只有耦合。
+
+这也解释了为什么治理层要横切而不是叠在最上面：元数据和血缘描述的正是这些边界本身，它们如果只挂在某一层，另外几层的契约就没人记录了。
 
 ## 常见坑
 

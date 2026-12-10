@@ -104,7 +104,19 @@ Flink 把数据看成**无界流**（实时）与**有界流**（批），用同
 
 ## 例子：先问延迟，再问一致性，最后问成本
 
-这三个约束决定了从 Lambda 到 Kappa 的取舍，别反过来先选框架。
+Lambda 的口径分叉不是一次性发生的，它是这样慢慢长出来的：
+
+| 时间 | 发生了什么 | 两套结果的差距 |
+| --- | --- | --- |
+| 第 1 周 | 流、批两套代码同时上线，口径一致 | 0 |
+| 第 5 周 | 业务要求「退款单不计入 GMV」，只改了批那边 | 实时偏高 |
+| 第 9 周 | 有人发现实时偏高，在流那边补上同样的过滤 | 回到 0 |
+| 第 14 周 | 批那边的过滤条件又加了「测试账号」 | 实时再次偏高 |
+| 第 20 周 | 业务方不再相信实时大屏，只看离线报表 | 实时链路事实上废弃 |
+
+关键不在于某一次改漏了，而在于**每一次需求变更都是一次「要记得改两遍」的考验**，而人总会漏。二十次变更里漏一次，就足够让信任崩掉；而信任一旦崩掉，实时链路就算修好了也没人看。
+
+换成 Kappa 之后，这一列「两套结果的差距」从表里消失了——不是因为代码写得更对，而是因为**只有一份代码可以改**。
 
 ## 深化：延迟与一致性，推动架构从 Lambda 走向 Kappa
 
@@ -114,6 +126,46 @@ Flink 把数据看成**无界流**（实时）与**有界流**（批），用同
 
 > [!TIP] 微批不等于流处理
 > 微批仍以批为单位调度，延迟下限受批间隔限制；真正的流处理逐事件触发，语义也不同。
+
+## 进阶：重放一次历史，到底能重放多远
+
+Kappa 的全部赌注压在「历史可以重放」上。能重放多远，不取决于你想重放多远，而取决于链路上**保留期最短的那一段**：
+
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 3：可重放窗口取决于链路上保留期最短的一段">
+<text class="th" x="380" y="26" text-anchor="middle">能重放多远，取决于最短的那一段</text>
+<text class="ts" x="170" y="48" text-anchor="middle">30 天前</text>
+<text class="ts" x="700" y="48" text-anchor="middle">今天</text>
+<rect class="b1" x="576" y="60" width="124" height="28" rx="7"/>
+<text class="ts" x="24" y="74" dominant-baseline="middle">Kafka 保留 7 天</text>
+<text class="ts" x="638" y="74" text-anchor="middle" dominant-baseline="middle">7 天</text>
+<rect class="b3" x="453" y="96" width="247" height="28" rx="7"/>
+<text class="ts" x="24" y="110" dominant-baseline="middle">湖表快照保留 14 天</text>
+<text class="ts" x="520" y="110" text-anchor="middle" dominant-baseline="middle">14 天</text>
+<rect class="b5" x="170" y="132" width="530" height="28" rx="7"/>
+<text class="ts" x="24" y="146" dominant-baseline="middle">业务要求重算 30 天</text>
+<text class="ts" x="330" y="146" text-anchor="middle" dominant-baseline="middle">30 天</text>
+<line class="ld" x1="576" y1="54" x2="576" y2="172"/>
+<text class="ta" x="576" y="188" text-anchor="middle">可重放上限 = 7 天</text>
+<rect class="bg" x="40" y="200" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="218" text-anchor="middle" dominant-baseline="middle">三者取最小，就是这套架构真正的能力边界</text>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">最怕的是到了需要重算的那一刻，才发现队列只留了 7 天</text>
+</svg>
+<figcaption>图 3：重放窗口是三段保留期的交集，不是你想要的那一段</figcaption>
+</figure>
+
+一个很常见的翻车现场：业务要求重算最近 30 天，湖表快照留了 14 天，看起来够一半；但 Kafka 的 `retention.ms` 只配了 7 天，于是实际能重放的只有 7 天。更糟的是，这件事往往在真正需要重算的那一刻才被发现。
+
+重放还有时间成本。假设 7 天的数据是 42 亿条，重放作业单并行度吞吐 5 万条/秒，用 16 个并行度：
+
+```text
+42 亿 / (5 万/秒 × 16) ≈ 5250 秒 ≈ 1.5 小时
+```
+
+这 1.5 小时里，下游拿到的是「正在被重算」的中间结果。所以生产上的重放通常先写到一张影子表，算完再整体切换，而不是直接覆盖线上表。
+
+> [!TIP] 上 Kappa 之前先量一次保留期
+> 把三个数字写下来：Kafka retention、湖表快照保留期、业务要求的重算窗口。三者取最小，就是这套架构真正的能力边界——不是 PPT 上写的那个。
 
 ## 常见坑
 

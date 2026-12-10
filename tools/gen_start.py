@@ -101,6 +101,111 @@ FIG_DATA_CONTROL_FLOW = '''<figure class="fig">
 <figcaption>图 2：横着走的是数据，竖着管的是控制</figcaption>
 </figure>'''
 
+FIG_LATENCY_BUDGET = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 3：5 秒端到端延迟预算在链路各段的分配">
+<text class="th" x="380" y="28" text-anchor="middle">一条链路的 5 秒预算，分给了谁</text>
+<rect class="b1" x="60" y="62" width="126" height="44" rx="8"/>
+<rect class="b2" x="186" y="62" width="63" height="44" rx="8"/>
+<rect class="b3" x="249" y="62" width="189" height="44" rx="8"/>
+<rect class="b5" x="438" y="62" width="63" height="44" rx="8"/>
+<rect class="b4" x="501" y="62" width="63" height="44" rx="8"/>
+<rect class="bg" x="564" y="62" width="126" height="44" rx="8"/>
+<text class="ts" x="123" y="78" text-anchor="middle" dominant-baseline="middle">采集上报</text>
+<text class="ts" x="123" y="96" text-anchor="middle" dominant-baseline="middle">1.0s</text>
+<text class="ts" x="217" y="78" text-anchor="middle" dominant-baseline="middle">队列缓冲</text>
+<text class="ts" x="217" y="96" text-anchor="middle" dominant-baseline="middle">0.5s</text>
+<text class="ts" x="343" y="78" text-anchor="middle" dominant-baseline="middle">Flink 计算</text>
+<text class="ts" x="343" y="96" text-anchor="middle" dominant-baseline="middle">1.5s</text>
+<text class="ts" x="469" y="78" text-anchor="middle" dominant-baseline="middle">写 OLAP</text>
+<text class="ts" x="469" y="96" text-anchor="middle" dominant-baseline="middle">0.5s</text>
+<text class="ts" x="532" y="78" text-anchor="middle" dominant-baseline="middle">查询返回</text>
+<text class="ts" x="532" y="96" text-anchor="middle" dominant-baseline="middle">0.5s</text>
+<text class="ts" x="627" y="78" text-anchor="middle" dominant-baseline="middle">余量</text>
+<text class="ts" x="627" y="96" text-anchor="middle" dominant-baseline="middle">1.0s</text>
+<line class="ld" x1="564" y1="56" x2="564" y2="128"/>
+<line class="ld" x1="690" y1="56" x2="690" y2="128"/>
+<text class="ta" x="564" y="144" text-anchor="middle">实测 4.0s</text>
+<text class="ta" x="690" y="144" text-anchor="middle">目标 5.0s</text>
+<text class="ts" x="380" y="170" text-anchor="middle">超标时先问是哪一段涨了，而不是直接调并行度</text>
+<rect class="bg" x="40" y="188" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="206" text-anchor="middle" dominant-baseline="middle">余量不是浪费：rebalance、Checkpoint 对齐、合并都会临时吃掉几百毫秒</text>
+<text class="ts" x="380" y="226" text-anchor="middle" dominant-baseline="middle">余量为负的链路，该改的是架构，不是继续压 Flink</text>
+</svg>
+<figcaption>图 3：延迟预算表——让优化有的放矢，而不是逐个组件乱调</figcaption>
+</figure>'''
+
+FIG_REPLAY_WINDOW = '''<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 3：可重放窗口取决于链路上保留期最短的一段">
+<text class="th" x="380" y="26" text-anchor="middle">能重放多远，取决于最短的那一段</text>
+<text class="ts" x="170" y="48" text-anchor="middle">30 天前</text>
+<text class="ts" x="700" y="48" text-anchor="middle">今天</text>
+<rect class="b1" x="576" y="60" width="124" height="28" rx="7"/>
+<text class="ts" x="24" y="74" dominant-baseline="middle">Kafka 保留 7 天</text>
+<text class="ts" x="638" y="74" text-anchor="middle" dominant-baseline="middle">7 天</text>
+<rect class="b3" x="453" y="96" width="247" height="28" rx="7"/>
+<text class="ts" x="24" y="110" dominant-baseline="middle">湖表快照保留 14 天</text>
+<text class="ts" x="520" y="110" text-anchor="middle" dominant-baseline="middle">14 天</text>
+<rect class="b5" x="170" y="132" width="530" height="28" rx="7"/>
+<text class="ts" x="24" y="146" dominant-baseline="middle">业务要求重算 30 天</text>
+<text class="ts" x="330" y="146" text-anchor="middle" dominant-baseline="middle">30 天</text>
+<line class="ld" x1="576" y1="54" x2="576" y2="172"/>
+<text class="ta" x="576" y="188" text-anchor="middle">可重放上限 = 7 天</text>
+<rect class="bg" x="40" y="200" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="218" text-anchor="middle" dominant-baseline="middle">三者取最小，就是这套架构真正的能力边界</text>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">最怕的是到了需要重算的那一刻，才发现队列只留了 7 天</text>
+</svg>
+<figcaption>图 3：重放窗口是三段保留期的交集，不是你想要的那一段</figcaption>
+</figure>'''
+
+FIG_LAYER_CONTRACT = '''<figure class="fig">
+<svg viewBox="0 0 760 260" class="dg" role="img" aria-label="图 3：平台四个层间边界上各自的契约内容">
+<text class="th" x="380" y="28" text-anchor="middle">四个边界，四张可以写进文档的约定表</text>
+<rect class="b1" x="20" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="80" y="76" text-anchor="middle" dominant-baseline="middle">源系统</text>
+<rect class="b2" x="170" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="230" y="76" text-anchor="middle" dominant-baseline="middle">采集层</text>
+<rect class="b3" x="320" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="380" y="76" text-anchor="middle" dominant-baseline="middle">存储层</text>
+<rect class="b4" x="470" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="530" y="76" text-anchor="middle" dominant-baseline="middle">计算层</text>
+<rect class="b5" x="620" y="56" width="120" height="40" rx="8"/>
+<text class="ts" x="680" y="76" text-anchor="middle" dominant-baseline="middle">服务层</text>
+<line class="l" x1="140" y1="76" x2="170" y2="76" marker-end="url(#arr)"/>
+<line class="l" x1="290" y1="76" x2="320" y2="76" marker-end="url(#arr)"/>
+<line class="l" x1="440" y1="76" x2="470" y2="76" marker-end="url(#arr)"/>
+<line class="l" x1="590" y1="76" x2="620" y2="76" marker-end="url(#arr)"/>
+<line class="ld" x1="155" y1="96" x2="104" y2="112"/>
+<line class="ld" x1="305" y1="96" x2="288" y2="112"/>
+<line class="ld" x1="455" y1="96" x2="472" y2="112"/>
+<line class="ld" x1="605" y1="96" x2="656" y2="112"/>
+<rect class="bg" x="18" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="104" y="132" text-anchor="middle">源到采集</text>
+<text class="ts" x="104" y="154" text-anchor="middle" dominant-baseline="middle">变更语义：增删改</text>
+<text class="ts" x="104" y="172" text-anchor="middle" dominant-baseline="middle">主键与前后镜像</text>
+<text class="ts" x="104" y="190" text-anchor="middle" dominant-baseline="middle">不丢、可重放</text>
+<rect class="bg" x="202" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="288" y="132" text-anchor="middle">采集到存储</text>
+<text class="ts" x="288" y="154" text-anchor="middle" dominant-baseline="middle">topic 与分区键</text>
+<text class="ts" x="288" y="172" text-anchor="middle" dominant-baseline="middle">schema 版本</text>
+<text class="ts" x="288" y="190" text-anchor="middle" dominant-baseline="middle">保留期与位点</text>
+<rect class="bg" x="386" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="472" y="132" text-anchor="middle">存储到计算</text>
+<text class="ts" x="472" y="154" text-anchor="middle" dominant-baseline="middle">表格式与分区</text>
+<text class="ts" x="472" y="172" text-anchor="middle" dominant-baseline="middle">快照与时间旅行</text>
+<text class="ts" x="472" y="190" text-anchor="middle" dominant-baseline="middle">读取并发上限</text>
+<rect class="bg" x="570" y="112" width="172" height="86" rx="9"/>
+<text class="th" x="656" y="132" text-anchor="middle">计算到服务</text>
+<text class="ts" x="656" y="154" text-anchor="middle" dominant-baseline="middle">结果表结构</text>
+<text class="ts" x="656" y="172" text-anchor="middle" dominant-baseline="middle">更新语义：upsert</text>
+<text class="ts" x="656" y="190" text-anchor="middle" dominant-baseline="middle">延迟与并发 SLA</text>
+<rect class="bg" x="40" y="210" width="680" height="44" rx="9"/>
+<text class="ts" x="380" y="228" text-anchor="middle" dominant-baseline="middle">检验一个边界有没有真契约：上游能不能不通知下游就换实现</text>
+<text class="ts" x="380" y="248" text-anchor="middle" dominant-baseline="middle">答案是「不能」的地方，那里只有耦合，没有分层</text>
+</svg>
+<figcaption>图 3：契约不是文档里的客套话，是「能不能替换」的硬指标</figcaption>
+</figure>'''
+
+
 def gen():
     write(
         'start/landscape', '基础', ['大数据', '学习路线', '生态'],
@@ -159,7 +264,31 @@ def gen():
             ('为什么说数据湖表格式不是计算引擎？', 'Iceberg/Hudi/Delta 提供的是表元数据、ACID、时间旅行等存储层语义；真正的计算仍由 Flink/Spark/Trino 完成。'),
         ],
         ('数据从哪来、多久出结果、错了会怎样',
-         '这三个问题决定了延迟架构、一致性方案与存储选型，是所有大数据设计的起点。'))
+         '''
+拿一个真实需求走一遍：**订单实时看板**，日均 800 万单、峰值 2000 单/秒，运营要求「下单后 5 秒内能在大屏看到」。
+
+三个问题逐个回答：
+
+| 问题 | 这个需求的答案 | 推出的结论 |
+| --- | --- | --- |
+| 数据从哪来 | MySQL 订单表，且不允许改业务代码 | 只能用 CDC，不能让业务双写 |
+| 多久出结果 | 5 秒 | 必须流式，排除 Hive 与 Spark 批 |
+| 错了会怎样 | 大屏少算金额会被业务方当场质疑 | 金额类指标要做到 Exactly-Once |
+
+于是技术栈几乎是被「推」出来的：MySQL CDC → Kafka（保留 7 天，支持回放）→ Flink（事件时间 + Checkpoint）→ ClickHouse（大屏查询）+ Iceberg（明细存档）。
+
+注意这里**没有一步是从「哪个框架流行」出发的**。换一组答案，栈就完全不同：如果第二个问题的答案是「第二天早上出报表」，那么 CDC 可以换成每天一次全量同步，Flink 可以换成 Spark，ClickHouse 可以直接省掉——省下来的不只是组件，还有它们各自的运维负担。'''),
+        ('5 秒的预算，是怎么被一段段花掉的',
+         '''
+「5 秒内看到」不是给某一个组件的指标，而是一条链路上所有环节加起来的总额。把它拆开看：
+
+''' + FIG_LATENCY_BUDGET + '''
+
+四段加起来大约 4 秒，还剩 1 秒余量。余量不是浪费——它是留给抖动的：Kafka 一次 rebalance、Flink 一次 Checkpoint 对齐、ClickHouse 一次后台合并，都可能临时吃掉几百毫秒。没有余量的链路，平时看着刚好达标，一有抖动就超时。
+
+预算表最大的作用是**让优化有的放矢**。看到「延迟 6 秒，超标了」时，先问是哪一段涨了：如果是 Flink 那 1.5 秒涨到 3 秒，那是计算逻辑或反压问题；如果是采集那 1 秒涨到 3 秒，那是 CDC 或网络问题，这时候再怎么调 Flink 并行度都没用。
+
+另一个常被忽略的点：**余量为负的链路再怎么调也救不回来**。如果业务要 1 秒，而光是 CDC 采集加 Kafka 缓冲就 1.5 秒，这时该改的是架构（比如让业务侧直接双写消息队列，跳过 CDC），而不是继续在 Flink 上压。'''))
 
     write(
         'start/batch-to-stream', '基础', ['流处理', '批处理', 'Lambda', '架构演进'],
@@ -219,7 +348,38 @@ Flink 把数据看成**无界流**（实时）与**有界流**（批），用同
             ('Kappa 架构成立的前提是什么？', '消息队列能保留足够长的历史并支持回放，使一套流处理系统既能处理实时数据又能重算历史。'),
         ],
         ('先问延迟，再问一致性，最后问成本',
-         '这三个约束决定了从 Lambda 到 Kappa 的取舍，别反过来先选框架。'))
+         '''
+Lambda 的口径分叉不是一次性发生的，它是这样慢慢长出来的：
+
+| 时间 | 发生了什么 | 两套结果的差距 |
+| --- | --- | --- |
+| 第 1 周 | 流、批两套代码同时上线，口径一致 | 0 |
+| 第 5 周 | 业务要求「退款单不计入 GMV」，只改了批那边 | 实时偏高 |
+| 第 9 周 | 有人发现实时偏高，在流那边补上同样的过滤 | 回到 0 |
+| 第 14 周 | 批那边的过滤条件又加了「测试账号」 | 实时再次偏高 |
+| 第 20 周 | 业务方不再相信实时大屏，只看离线报表 | 实时链路事实上废弃 |
+
+关键不在于某一次改漏了，而在于**每一次需求变更都是一次「要记得改两遍」的考验**，而人总会漏。二十次变更里漏一次，就足够让信任崩掉；而信任一旦崩掉，实时链路就算修好了也没人看。
+
+换成 Kappa 之后，这一列「两套结果的差距」从表里消失了——不是因为代码写得更对，而是因为**只有一份代码可以改**。'''),
+        ('重放一次历史，到底能重放多远',
+         '''
+Kappa 的全部赌注压在「历史可以重放」上。能重放多远，不取决于你想重放多远，而取决于链路上**保留期最短的那一段**：
+
+''' + FIG_REPLAY_WINDOW + '''
+
+一个很常见的翻车现场：业务要求重算最近 30 天，湖表快照留了 14 天，看起来够一半；但 Kafka 的 `retention.ms` 只配了 7 天，于是实际能重放的只有 7 天。更糟的是，这件事往往在真正需要重算的那一刻才被发现。
+
+重放还有时间成本。假设 7 天的数据是 42 亿条，重放作业单并行度吞吐 5 万条/秒，用 16 个并行度：
+
+```text
+42 亿 / (5 万/秒 × 16) ≈ 5250 秒 ≈ 1.5 小时
+```
+
+这 1.5 小时里，下游拿到的是「正在被重算」的中间结果。所以生产上的重放通常先写到一张影子表，算完再整体切换，而不是直接覆盖线上表。
+
+> [!TIP] 上 Kappa 之前先量一次保留期
+> 把三个数字写下来：Kafka retention、湖表快照保留期、业务要求的重算窗口。三者取最小，就是这套架构真正的能力边界——不是 PPT 上写的那个。'''))
 
     write(
         'start/platform-layers', '基础', ['平台架构', '分层', '数据链路'],
@@ -281,7 +441,30 @@ Flink 把数据看成**无界流**（实时）与**有界流**（批），用同
             ('层间为什么要定义契约？', '用 schema 与协议解耦，替换某一层实现时不影响上下游，降低系统耦合与改造成本。'),
         ],
         ('数据流与控制流分离，治理横切所有层',
-         '这是平台可维护性的关键设计原则，也是排查问题时的思考框架。'))
+         '''
+「实时大屏的 GMV 比离线报表少了 3%」——按层排查，每层只问一个**能被验证**的问题：
+
+| 层 | 问什么 | 怎么验 | 这次的结果 |
+| --- | --- | --- | --- |
+| 采集 | 源头少没少 | 比对 binlog 条数与 Kafka topic 的消息数 | 一致，排除 |
+| 存储 | 读的是不是该读的那一段 | 查消费位点落在哪个时间区间 | 一致，排除 |
+| 计算 | 逻辑和离线是不是一套 | diff 两边的过滤条件 | **实时漏了「补单」这一类订单** |
+| 服务 | 查到的是不是最新值 | 直接查 ClickHouse 原始表与大屏对比 | 一致，排除 |
+
+四层里有三层十分钟就能排除，剩下的那一层才值得花时间。**分层排查省的不是找到答案的时间，是不必同时怀疑四件事的精力。**
+
+反过来，不分层的排查长这样：「会不会是 Kafka 丢了？会不会是 Flink 状态不对？会不会是 ClickHouse 缓存？」——三个假设互相纠缠，查哪个都查不干净，最后往往靠重启碰运气。'''),
+        ('层间契约具体长什么样',
+         '''
+「层间用 schema 与协议解耦」听起来很抽象，落到实处就是四个边界上各有一张可以写进文档的约定表：
+
+''' + FIG_LAYER_CONTRACT + '''
+
+契约的价值要到**替换**的时候才体现出来。采集层从 Flume 换成 Debezium，只要出来的消息仍然是同样的 schema、同样的分区键、同样的可重放保证，下游一行代码都不用改；反过来，如果下游代码里写死了「第 3 个字段是订单号，因为 Flume 就是这么排的」，那这不是分层，只是把代码放在了不同的目录里。
+
+判断一个边界有没有真契约，有个很简单的检验：**上游能不能在不通知下游的前提下换实现？** 答案是「不能」的地方，那里就没有契约，只有耦合。
+
+这也解释了为什么治理层要横切而不是叠在最上面：元数据和血缘描述的正是这些边界本身，它们如果只挂在某一层，另外几层的契约就没人记录了。'''))
 
 if __name__ == '__main__':
     gen()

@@ -93,7 +93,19 @@ summary: 大数据技术全景：数据从产生到价值输出的链路，主�
 
 ## 例子：数据从哪来、多久出结果、错了会怎样
 
-这三个问题决定了延迟架构、一致性方案与存储选型，是所有大数据设计的起点。
+拿一个真实需求走一遍：**订单实时看板**，日均 800 万单、峰值 2000 单/秒，运营要求「下单后 5 秒内能在大屏看到」。
+
+三个问题逐个回答：
+
+| 问题 | 这个需求的答案 | 推出的结论 |
+| --- | --- | --- |
+| 数据从哪来 | MySQL 订单表，且不允许改业务代码 | 只能用 CDC，不能让业务双写 |
+| 多久出结果 | 5 秒 | 必须流式，排除 Hive 与 Spark 批 |
+| 错了会怎样 | 大屏少算金额会被业务方当场质疑 | 金额类指标要做到 Exactly-Once |
+
+于是技术栈几乎是被「推」出来的：MySQL CDC → Kafka（保留 7 天，支持回放）→ Flink（事件时间 + Checkpoint）→ ClickHouse（大屏查询）+ Iceberg（明细存档）。
+
+注意这里**没有一步是从「哪个框架流行」出发的**。换一组答案，栈就完全不同：如果第二个问题的答案是「第二天早上出报表」，那么 CDC 可以换成每天一次全量同步，Flink 可以换成 Spark，ClickHouse 可以直接省掉——省下来的不只是组件，还有它们各自的运维负担。
 
 ## 深化：把「SELECT 结果」变成「持续更新的结果」
 
@@ -103,6 +115,49 @@ summary: 大数据技术全景：数据从产生到价值输出的链路，主�
 
 > [!TIP] 别一上来就学 API
 > 先问清楚：数据从哪来、要多久出结果、错了会怎样。这三个问题的答案决定技术栈。
+
+## 进阶：5 秒的预算，是怎么被一段段花掉的
+
+「5 秒内看到」不是给某一个组件的指标，而是一条链路上所有环节加起来的总额。把它拆开看：
+
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 3：5 秒端到端延迟预算在链路各段的分配">
+<text class="th" x="380" y="28" text-anchor="middle">一条链路的 5 秒预算，分给了谁</text>
+<rect class="b1" x="60" y="62" width="126" height="44" rx="8"/>
+<rect class="b2" x="186" y="62" width="63" height="44" rx="8"/>
+<rect class="b3" x="249" y="62" width="189" height="44" rx="8"/>
+<rect class="b5" x="438" y="62" width="63" height="44" rx="8"/>
+<rect class="b4" x="501" y="62" width="63" height="44" rx="8"/>
+<rect class="bg" x="564" y="62" width="126" height="44" rx="8"/>
+<text class="ts" x="123" y="78" text-anchor="middle" dominant-baseline="middle">采集上报</text>
+<text class="ts" x="123" y="96" text-anchor="middle" dominant-baseline="middle">1.0s</text>
+<text class="ts" x="217" y="78" text-anchor="middle" dominant-baseline="middle">队列缓冲</text>
+<text class="ts" x="217" y="96" text-anchor="middle" dominant-baseline="middle">0.5s</text>
+<text class="ts" x="343" y="78" text-anchor="middle" dominant-baseline="middle">Flink 计算</text>
+<text class="ts" x="343" y="96" text-anchor="middle" dominant-baseline="middle">1.5s</text>
+<text class="ts" x="469" y="78" text-anchor="middle" dominant-baseline="middle">写 OLAP</text>
+<text class="ts" x="469" y="96" text-anchor="middle" dominant-baseline="middle">0.5s</text>
+<text class="ts" x="532" y="78" text-anchor="middle" dominant-baseline="middle">查询返回</text>
+<text class="ts" x="532" y="96" text-anchor="middle" dominant-baseline="middle">0.5s</text>
+<text class="ts" x="627" y="78" text-anchor="middle" dominant-baseline="middle">余量</text>
+<text class="ts" x="627" y="96" text-anchor="middle" dominant-baseline="middle">1.0s</text>
+<line class="ld" x1="564" y1="56" x2="564" y2="128"/>
+<line class="ld" x1="690" y1="56" x2="690" y2="128"/>
+<text class="ta" x="564" y="144" text-anchor="middle">实测 4.0s</text>
+<text class="ta" x="690" y="144" text-anchor="middle">目标 5.0s</text>
+<text class="ts" x="380" y="170" text-anchor="middle">超标时先问是哪一段涨了，而不是直接调并行度</text>
+<rect class="bg" x="40" y="188" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="206" text-anchor="middle" dominant-baseline="middle">余量不是浪费：rebalance、Checkpoint 对齐、合并都会临时吃掉几百毫秒</text>
+<text class="ts" x="380" y="226" text-anchor="middle" dominant-baseline="middle">余量为负的链路，该改的是架构，不是继续压 Flink</text>
+</svg>
+<figcaption>图 3：延迟预算表——让优化有的放矢，而不是逐个组件乱调</figcaption>
+</figure>
+
+四段加起来大约 4 秒，还剩 1 秒余量。余量不是浪费——它是留给抖动的：Kafka 一次 rebalance、Flink 一次 Checkpoint 对齐、ClickHouse 一次后台合并，都可能临时吃掉几百毫秒。没有余量的链路，平时看着刚好达标，一有抖动就超时。
+
+预算表最大的作用是**让优化有的放矢**。看到「延迟 6 秒，超标了」时，先问是哪一段涨了：如果是 Flink 那 1.5 秒涨到 3 秒，那是计算逻辑或反压问题；如果是采集那 1 秒涨到 3 秒，那是 CDC 或网络问题，这时候再怎么调 Flink 并行度都没用。
+
+另一个常被忽略的点：**余量为负的链路再怎么调也救不回来**。如果业务要 1 秒，而光是 CDC 采集加 Kafka 缓冲就 1.5 秒，这时该改的是架构（比如让业务侧直接双写消息队列，跳过 CDC），而不是继续在 Flink 上压。
 
 ## 常见坑
 
