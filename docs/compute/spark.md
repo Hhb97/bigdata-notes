@@ -115,7 +115,34 @@ Spark 按宽依赖切分 Stage；shuffle 是主要性能开销来源，也是数
 
 ## 例子：先选 DataFrame，再看 Stage，最后治倾斜
 
-这是 Spark 性能问题最有效的通用排查顺序。
+一个 Stage 卡住的真实样子：Spark UI 上 200 个 task，199 个 30 秒内完成，剩下 1 个跑了 40 分钟。
+
+先看 Stage 页的那两列：
+
+| 指标 | 中位数 | 最大值 | 说明 |
+| --- | --- | --- | --- |
+| Duration | 28 s | 40 min | 差了 85 倍 |
+| Shuffle Read Size | 140 MB | 19 GB | 数据分布极不均 |
+
+两条同时失衡，基本可以断定是**数据倾斜**，而不是某台机器慢——机器慢只会让 Duration 偏大，不会连 Shuffle Read Size 一起偏大。
+
+接着找热点 key：
+
+```sql
+SELECT user_id, count(*) AS c
+FROM orders
+GROUP BY user_id ORDER BY c DESC LIMIT 10
+```
+
+结果通常很有戏剧性：`user_id = -1` 占了 40%——这是业务侧「未登录用户」的默认值。
+
+三种修复，按代价从低到高：
+
+1. **单独处理热点。** `user_id = -1` 的记录本来就不该参与用户维度的 join，直接过滤出去单算。最省事，而且往往是业务上正确的做法。
+2. **开 AQE 的倾斜处理。** `spark.sql.adaptive.skewJoin.enabled=true` 会把超过中位数若干倍（`skewedPartitionFactor`，默认 5）且大于阈值（`skewedPartitionThresholdInBytes`，默认 256 MB）的分区自动拆开，不用改代码。
+3. **加盐两阶段聚合。** 给热点 key 拼一个随机后缀打散，聚合完再去掉后缀二次聚合。最通用，也最啰嗦。
+
+顺序不能乱：先确认用的是 DataFrame 或 SQL（否则 Catalyst 和 AQE 都帮不上忙），再从 Stage 定位到是哪一次 shuffle，最后才治倾斜。
 
 ## 深化：DataFrame + Catalyst + Stage 划分是 Spark 性能三要素
 
@@ -125,6 +152,58 @@ Spark 按宽依赖切分 Stage；shuffle 是主要性能开销来源，也是数
 
 > [!TIP] 内存计算不等于不用磁盘
 > shuffle 与缓存溢出仍会落盘，Spark 只是减少不必要的中间落盘。
+
+## 进阶：宽依赖那次 shuffle，到底写了多少盘
+
+窄依赖（map、filter）是本地的：一个分区算完直接给下游同一个分区，数据不离开这台机器。宽依赖（join、groupBy、repartition）要求「相同 key 的数据到同一个分区」，于是必须 shuffle：
+
+<figure class="fig">
+<svg viewBox="0 0 760 274" class="dg" role="img" aria-label="图 3：一次宽依赖 shuffle 的落盘与网络传输路径">
+<text class="th" x="380" y="28" text-anchor="middle">一次宽依赖，数据要完整落一次盘再过一次网</text>
+<text class="ts" x="24" y="115" dominant-baseline="middle">Map 端</text>
+<rect class="b1" x="80" y="62" width="100" height="30" rx="7"/>
+<text class="ts" x="130" y="77" text-anchor="middle" dominant-baseline="middle">map 1</text>
+<rect class="b1" x="80" y="100" width="100" height="30" rx="7"/>
+<text class="ts" x="130" y="115" text-anchor="middle" dominant-baseline="middle">map 2</text>
+<rect class="b1" x="80" y="138" width="100" height="30" rx="7"/>
+<text class="ts" x="130" y="153" text-anchor="middle" dominant-baseline="middle">map 3</text>
+<line class="la" x1="180" y1="77" x2="246" y2="90" marker-end="url(#arr-a)"/>
+<line class="la" x1="180" y1="115" x2="246" y2="118" marker-end="url(#arr-a)"/>
+<line class="la" x1="180" y1="153" x2="246" y2="146" marker-end="url(#arr-a)"/>
+<rect class="b4" x="250" y="62" width="170" height="116" rx="9"/>
+<text class="ts" x="335" y="86" text-anchor="middle" dominant-baseline="middle">本地磁盘上的 shuffle 文件</text>
+<text class="ts" x="335" y="110" text-anchor="middle" dominant-baseline="middle">每个 map 给每个 reduce</text>
+<text class="ts" x="335" y="132" text-anchor="middle" dominant-baseline="middle">各写一个块</text>
+<text class="ts" x="335" y="156" text-anchor="middle" dominant-baseline="middle">总量 = 全部数据</text>
+<line class="la" x1="420" y1="90" x2="496" y2="77" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="118" x2="496" y2="115" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="146" x2="496" y2="153" marker-end="url(#arr-a)"/>
+<rect class="b3" x="500" y="62" width="110" height="30" rx="7"/>
+<text class="ts" x="555" y="77" text-anchor="middle" dominant-baseline="middle">reduce 1</text>
+<rect class="b3" x="500" y="100" width="110" height="30" rx="7"/>
+<text class="ts" x="555" y="115" text-anchor="middle" dominant-baseline="middle">reduce 2</text>
+<rect class="b3" x="500" y="138" width="110" height="30" rx="7"/>
+<text class="ts" x="555" y="153" text-anchor="middle" dominant-baseline="middle">reduce 3</text>
+<text class="ta" x="380" y="204" text-anchor="middle">map 端写 1 TB 到本地盘，reduce 端再从网络拉 1 TB</text>
+<rect class="bg" x="40" y="220" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">200 个 map × 200 个 reduce = 4 万个块，每块都要单独寻址</text>
+<text class="ts" x="380" y="258" text-anchor="middle" dominant-baseline="middle">所以优化的第一问永远是：这次 shuffle 能不能避免</text>
+</svg>
+<figcaption>图 3：shuffle 的代价是一次完整落盘加一次完整网络传输</figcaption>
+</figure>
+
+shuffle 的代价是**一次完整的落盘加一次完整的网络传输**：
+
+- Map 端：每个 task 把自己的输出按目标分区排好、写到**本地磁盘**。1 TB 的数据要 shuffle，就要在本地盘上写 1 TB。
+- Reduce 端：每个 task 从所有 map 的输出里拉属于自己的那一份，1 TB 数据再过一遍网络。
+
+块的数量也值得算一笔：200 个 map × 200 个 reduce = 4 万个 shuffle 块，每个块都要寻址、都要发起一次拉取。这就是为什么**分区数过大本身就是一种开销**——分区从 200 调到 2000，块数从 4 万变成 400 万。
+
+所以优化 Spark 作业的第一个问题永远是：**这次 shuffle 能不能避免？**
+
+- 小表 join 大表，用广播把小表发到每个 executor，大表不动，零 shuffle。
+- 多次按同一个 key join，先 `repartition` 一次再复用，而不是每次 join 都 shuffle 一遍。
+- 聚合前先做 map 端预聚合（用 `reduceByKey` 而不是 `groupByKey`），先把 shuffle 的数据量降一个量级。
 
 ## 常见坑
 

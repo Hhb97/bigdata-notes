@@ -138,6 +138,122 @@ FIG_FEDERATION = '''<figure class="fig">
 <figcaption>图 2：省掉的是搬运，付出的是"最慢的源说了算"</figcaption>
 </figure>'''
 
+FIG_SHUFFLE_IO = '''<figure class="fig">
+<svg viewBox="0 0 760 274" class="dg" role="img" aria-label="图 3：一次宽依赖 shuffle 的落盘与网络传输路径">
+<text class="th" x="380" y="28" text-anchor="middle">一次宽依赖，数据要完整落一次盘再过一次网</text>
+<text class="ts" x="24" y="115" dominant-baseline="middle">Map 端</text>
+<rect class="b1" x="80" y="62" width="100" height="30" rx="7"/>
+<text class="ts" x="130" y="77" text-anchor="middle" dominant-baseline="middle">map 1</text>
+<rect class="b1" x="80" y="100" width="100" height="30" rx="7"/>
+<text class="ts" x="130" y="115" text-anchor="middle" dominant-baseline="middle">map 2</text>
+<rect class="b1" x="80" y="138" width="100" height="30" rx="7"/>
+<text class="ts" x="130" y="153" text-anchor="middle" dominant-baseline="middle">map 3</text>
+<line class="la" x1="180" y1="77" x2="246" y2="90" marker-end="url(#arr-a)"/>
+<line class="la" x1="180" y1="115" x2="246" y2="118" marker-end="url(#arr-a)"/>
+<line class="la" x1="180" y1="153" x2="246" y2="146" marker-end="url(#arr-a)"/>
+<rect class="b4" x="250" y="62" width="170" height="116" rx="9"/>
+<text class="ts" x="335" y="86" text-anchor="middle" dominant-baseline="middle">本地磁盘上的 shuffle 文件</text>
+<text class="ts" x="335" y="110" text-anchor="middle" dominant-baseline="middle">每个 map 给每个 reduce</text>
+<text class="ts" x="335" y="132" text-anchor="middle" dominant-baseline="middle">各写一个块</text>
+<text class="ts" x="335" y="156" text-anchor="middle" dominant-baseline="middle">总量 = 全部数据</text>
+<line class="la" x1="420" y1="90" x2="496" y2="77" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="118" x2="496" y2="115" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="146" x2="496" y2="153" marker-end="url(#arr-a)"/>
+<rect class="b3" x="500" y="62" width="110" height="30" rx="7"/>
+<text class="ts" x="555" y="77" text-anchor="middle" dominant-baseline="middle">reduce 1</text>
+<rect class="b3" x="500" y="100" width="110" height="30" rx="7"/>
+<text class="ts" x="555" y="115" text-anchor="middle" dominant-baseline="middle">reduce 2</text>
+<rect class="b3" x="500" y="138" width="110" height="30" rx="7"/>
+<text class="ts" x="555" y="153" text-anchor="middle" dominant-baseline="middle">reduce 3</text>
+<text class="ta" x="380" y="204" text-anchor="middle">map 端写 1 TB 到本地盘，reduce 端再从网络拉 1 TB</text>
+<rect class="bg" x="40" y="220" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="238" text-anchor="middle" dominant-baseline="middle">200 个 map × 200 个 reduce = 4 万个块，每块都要单独寻址</text>
+<text class="ts" x="380" y="258" text-anchor="middle" dominant-baseline="middle">所以优化的第一问永远是：这次 shuffle 能不能避免</text>
+</svg>
+<figcaption>图 3：shuffle 的代价是一次完整落盘加一次完整网络传输</figcaption>
+</figure>'''
+
+FIG_MIGRATION_PORT = '''<figure class="fig">
+<svg viewBox="0 0 760 316" class="dg" role="img" aria-label="图 3：Spark 到 Flink 迁移时各部分的可移植程度">
+<text class="th" x="380" y="28" text-anchor="middle">迁移时真正贵的，不是 API</text>
+<rect class="b2" x="40" y="58" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="73" text-anchor="middle" dominant-baseline="middle">业务逻辑与 UDF</text>
+<text class="ta" x="240" y="78">大体可移植，改的是算子名</text>
+<rect class="b3" x="40" y="96" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="111" text-anchor="middle" dominant-baseline="middle">SQL</text>
+<text class="ta" x="240" y="116">语法接近，时间函数与窗口要逐条核</text>
+<rect class="b4" x="40" y="134" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="149" text-anchor="middle" dominant-baseline="middle">时间语义</text>
+<text class="ta" x="240" y="154">事件时间、水位、迟到策略整体重设计</text>
+<rect class="b4" x="40" y="172" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="187" text-anchor="middle" dominant-baseline="middle">状态</text>
+<text class="ta" x="240" y="192">迁不过去，只能从历史数据重跑一遍</text>
+<rect class="b4" x="40" y="210" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="225" text-anchor="middle" dominant-baseline="middle">快照</text>
+<text class="ta" x="240" y="230">两边的快照格式跨引擎完全不兼容</text>
+<text class="ta" x="380" y="256" text-anchor="middle">前两项是工作量，后三项是必须重新来过</text>
+<rect class="bg" x="40" y="264" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="282" text-anchor="middle" dominant-baseline="middle">状态迁不过去，意味着切换当天要留出重跑历史的时间窗</text>
+<text class="ts" x="380" y="302" text-anchor="middle" dominant-baseline="middle">更现实的做法是两边并行跑一段，对完数再切流量</text>
+</svg>
+<figcaption>图 3：先估 API 改写量，恰恰是把最便宜的一块当成了全部</figcaption>
+</figure>'''
+
+FIG_METASTORE_HUB = '''<figure class="fig">
+<svg viewBox="0 0 760 316" class="dg" role="img" aria-label="图 3：Metastore 作为多引擎共享的元数据中枢与单点">
+<text class="th" x="380" y="28" text-anchor="middle">Metastore 是中枢，也是单点</text>
+<rect class="b1" x="60" y="56" width="130" height="32" rx="8"/>
+<text class="ts" x="125" y="72" text-anchor="middle" dominant-baseline="middle">Hive</text>
+<rect class="b1" x="570" y="56" width="130" height="32" rx="8"/>
+<text class="ts" x="635" y="72" text-anchor="middle" dominant-baseline="middle">Spark SQL</text>
+<rect class="b1" x="60" y="192" width="130" height="32" rx="8"/>
+<text class="ts" x="125" y="208" text-anchor="middle" dominant-baseline="middle">Flink SQL</text>
+<rect class="b1" x="570" y="192" width="130" height="32" rx="8"/>
+<text class="ts" x="635" y="208" text-anchor="middle" dominant-baseline="middle">Trino</text>
+<line class="la" x1="190" y1="72" x2="296" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="570" y1="72" x2="464" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="190" y1="208" x2="296" y2="158" marker-end="url(#arr-a)"/>
+<line class="la" x1="570" y1="208" x2="464" y2="158" marker-end="url(#arr-a)"/>
+<rect class="b5" x="300" y="112" width="160" height="56" rx="9"/>
+<text class="ts" x="380" y="132" text-anchor="middle" dominant-baseline="middle">Hive Metastore</text>
+<text class="ts" x="380" y="154" text-anchor="middle" dominant-baseline="middle">表、分区、字段</text>
+<text class="ta" x="380" y="248" text-anchor="middle">它挂了，四个引擎一起查不了表</text>
+<rect class="bg" x="40" y="262" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="280" text-anchor="middle" dominant-baseline="middle">一张表 10 万分区，一次查询就要从它拉 10 万条分区记录</text>
+<text class="ts" x="380" y="300" text-anchor="middle" dominant-baseline="middle">所以它要做高可用，而且分区数要控制在万级以内</text>
+</svg>
+<figcaption>图 3：Hive 最有生命力的不是执行引擎，是这张共享的元数据表</figcaption>
+</figure>'''
+
+FIG_SPILL_VS_FAIL = '''<figure class="fig">
+<svg viewBox="0 0 760 306" class="dg" role="img" aria-label="图 3：内存放不下时 Spark 落盘重试与 Trino 直接失败的对比">
+<text class="th" x="380" y="28" text-anchor="middle">放不下的时候，两个引擎的反应不一样</text>
+<rect class="b1" x="270" y="56" width="220" height="36" rx="8"/>
+<text class="ts" x="380" y="74" text-anchor="middle" dominant-baseline="middle">build 端放得进内存吗</text>
+<line class="la" x1="340" y1="92" x2="210" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="92" x2="550" y2="124" marker-end="url(#arr-a)"/>
+<rect class="b3" x="80" y="128" width="240" height="40" rx="8"/>
+<text class="ts" x="200" y="148" text-anchor="middle" dominant-baseline="middle">放得下，两边都很快</text>
+<rect class="b4" x="440" y="128" width="240" height="40" rx="8"/>
+<text class="ts" x="560" y="148" text-anchor="middle" dominant-baseline="middle">放不下</text>
+<line class="la" x1="520" y1="168" x2="465" y2="182" marker-end="url(#arr-a)"/>
+<line class="la" x1="600" y1="168" x2="655" y2="182" marker-end="url(#arr-a)"/>
+<rect class="b2" x="380" y="186" width="170" height="56" rx="9"/>
+<text class="ts" x="465" y="206" text-anchor="middle" dominant-baseline="middle">Spark</text>
+<text class="ts" x="465" y="228" text-anchor="middle" dominant-baseline="middle">落盘重试，跑得完</text>
+<rect class="b4" x="570" y="186" width="170" height="56" rx="9"/>
+<text class="ts" x="655" y="206" text-anchor="middle" dominant-baseline="middle">Trino</text>
+<text class="ts" x="655" y="228" text-anchor="middle" dominant-baseline="middle">直接失败，内存超限</text>
+<text class="ta" x="200" y="202" text-anchor="middle">这是设计取舍，不是缺陷</text>
+<text class="ts" x="200" y="226" text-anchor="middle">交互式查询宁可快速失败</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">不落盘是为了保证交互式查询的延迟确定性</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">大表 join 和重型 ETL 交给 Spark，Trino 留给探索和看数</text>
+</svg>
+<figcaption>图 3：与其让你等二十分钟，不如十秒内告诉你这条查询不该这么写</figcaption>
+</figure>'''
+
+
 def gen():
     write(
         'compute/spark', '进阶', ['Spark', 'RDD', 'DataFrame', '内存计算'],
@@ -193,7 +309,53 @@ Spark 按宽依赖切分 Stage；shuffle 是主要性能开销来源，也是数
             ('为什么优先使用 DataFrame API？', '它能享受 Catalyst 优化列裁剪、谓词下推与代价优化，而 RDD 手写逻辑无法被优化。'),
         ],
         ('先选 DataFrame，再看 Stage，最后治倾斜',
-         '这是 Spark 性能问题最有效的通用排查顺序。'))
+         '''
+一个 Stage 卡住的真实样子：Spark UI 上 200 个 task，199 个 30 秒内完成，剩下 1 个跑了 40 分钟。
+
+先看 Stage 页的那两列：
+
+| 指标 | 中位数 | 最大值 | 说明 |
+| --- | --- | --- | --- |
+| Duration | 28 s | 40 min | 差了 85 倍 |
+| Shuffle Read Size | 140 MB | 19 GB | 数据分布极不均 |
+
+两条同时失衡，基本可以断定是**数据倾斜**，而不是某台机器慢——机器慢只会让 Duration 偏大，不会连 Shuffle Read Size 一起偏大。
+
+接着找热点 key：
+
+```sql
+SELECT user_id, count(*) AS c
+FROM orders
+GROUP BY user_id ORDER BY c DESC LIMIT 10
+```
+
+结果通常很有戏剧性：`user_id = -1` 占了 40%——这是业务侧「未登录用户」的默认值。
+
+三种修复，按代价从低到高：
+
+1. **单独处理热点。** `user_id = -1` 的记录本来就不该参与用户维度的 join，直接过滤出去单算。最省事，而且往往是业务上正确的做法。
+2. **开 AQE 的倾斜处理。** `spark.sql.adaptive.skewJoin.enabled=true` 会把超过中位数若干倍（`skewedPartitionFactor`，默认 5）且大于阈值（`skewedPartitionThresholdInBytes`，默认 256 MB）的分区自动拆开，不用改代码。
+3. **加盐两阶段聚合。** 给热点 key 拼一个随机后缀打散，聚合完再去掉后缀二次聚合。最通用，也最啰嗦。
+
+顺序不能乱：先确认用的是 DataFrame 或 SQL（否则 Catalyst 和 AQE 都帮不上忙），再从 Stage 定位到是哪一次 shuffle，最后才治倾斜。'''),
+        ('宽依赖那次 shuffle，到底写了多少盘',
+         '''
+窄依赖（map、filter）是本地的：一个分区算完直接给下游同一个分区，数据不离开这台机器。宽依赖（join、groupBy、repartition）要求「相同 key 的数据到同一个分区」，于是必须 shuffle：
+
+''' + FIG_SHUFFLE_IO + '''
+
+shuffle 的代价是**一次完整的落盘加一次完整的网络传输**：
+
+- Map 端：每个 task 把自己的输出按目标分区排好、写到**本地磁盘**。1 TB 的数据要 shuffle，就要在本地盘上写 1 TB。
+- Reduce 端：每个 task 从所有 map 的输出里拉属于自己的那一份，1 TB 数据再过一遍网络。
+
+块的数量也值得算一笔：200 个 map × 200 个 reduce = 4 万个 shuffle 块，每个块都要寻址、都要发起一次拉取。这就是为什么**分区数过大本身就是一种开销**——分区从 200 调到 2000，块数从 4 万变成 400 万。
+
+所以优化 Spark 作业的第一个问题永远是：**这次 shuffle 能不能避免？**
+
+- 小表 join 大表，用广播把小表发到每个 executor，大表不动，零 shuffle。
+- 多次按同一个 key join，先 `repartition` 一次再复用，而不是每次 join 都 shuffle 一遍。
+- 聚合前先做 map 端预聚合（用 `reduceByKey` 而不是 `groupByKey`），先把 shuffle 的数据量降一个量级。'''))
 
     write(
         'compute/flink-vs-spark', '深入', ['Flink', 'Spark', '选型', '对比'],
@@ -254,7 +416,42 @@ Spark 按宽依赖切分 Stage；shuffle 是主要性能开销来源，也是数
            ('从 Spark 迁 Flink 的主要难点是什么？', '思维模型从「一批算完」变为「持续运行、状态常驻」，需重新设计状态、TTL、Checkpoint 与 Sink 一致性。'),
         ],
         ('先定需求，再定引擎，最后定共存方式',
-         '这是避免技术选型翻车的基本顺序。'))
+         '''
+四个真实需求，判一遍：
+
+| 需求 | 延迟要求 | 有没有状态 | 判给谁 | 为什么 |
+| --- | --- | --- | --- | --- |
+| 风控拦截 | 200 ms | 有，按用户累积 | **Flink** | 微批到不了这个延迟 |
+| 每日 GMV 报表 | 次日出 | 无 | **Spark** | 批处理吞吐性价比高得多 |
+| 实时大屏 | 5 秒 | 有，窗口聚合 | **Flink** | 延迟要求落在流处理区间 |
+| 重算三个月历史 | 跑完就行 | 无 | **Spark** | 有界数据，批处理更省资源 |
+
+判据只有两条：**延迟要求**和**有没有状态**。第一行和第三行都给了 Flink，不是因为它更先进，而是因为它们落在同一个区间；第二行和第四行给 Spark，也不是因为它更成熟，而是因为批处理在有界数据上单位成本更低。
+
+定完引擎，第三步是定共存方式。实际项目里两者几乎总是并存，关键是**让它们共用一套存储和一套口径**：
+
+- Flink 写 ODS 和 DWD，分钟级入湖，落在 Iceberg 表上。
+- Spark 读同一批 DWD 表，跑 DWS 汇总、历史回补、数据修正。
+- 两边读写的是同一张表，而不是「实时一套表、离线一套表」。
+
+这一条做到了，才算没有把 Lambda 的老问题原样搬进湖仓。'''),
+        ('迁移成本在哪：不是 API',
+         '''
+「从 Spark Streaming 迁到 Flink」这件事，大家本能地先估 API 改写的工作量，而这恰恰是最便宜的一块：
+
+''' + FIG_MIGRATION_PORT + '''
+
+**可移植的部分。** 业务逻辑、UDF、绝大多数转换算子，概念一一对应，改的主要是算子名和包名。SQL 层面语法也接近，但时间函数、窗口语法的写法要逐条核对。
+
+**必须重新设计的部分。** 时间语义是最大的一块：Spark Streaming 以处理时间和微批为主，Flink 的事件时间加 Watermark 是另一套世界观。原来「按批次边界算窗口」的逻辑，在 Flink 里要重新表达成事件时间窗口加迟到策略——这不是翻译，是重写。
+
+**根本迁不过去的部分。** 状态和快照。两边的快照格式是完全不同的东西，不存在转换工具。这意味着切换当天，**有状态作业的历史累积值必须从数据源重跑一遍**。一个累积了半年状态的作业，光这件事本身就是一个需要单独排期的项目。
+
+所以更现实的迁移路径不是「某天切过去」，而是：
+
+1. 新作业直接用新引擎写，旧的不动。
+2. 旧作业里真正值得迁的，两边并行跑一段时间，对完数再切流量。
+3. 对不上数的时候，差异几乎总是出在时间语义上——先查两边的窗口边界各自是怎么定的。'''))
 
     write(
         'compute/hive', '进阶', ['Hive', '离线数仓', 'Metastore', '分区'],
@@ -310,7 +507,38 @@ SQL → 解析 → 逻辑计划 → 物理计划 → 提交集群执行。Metast
             ('离线数仓的主要难点是什么？', '口径一致性与数据质量，而非 SQL 语法或单一技术组件。'),
         ],
         ('Hive 提供 SQL 与元数据，数仓需要建模与治理',
-         '分清工具与体系，才能建出可维护的离线数仓。'))
+         '''
+分区裁剪是 Hive 性能的地基，而它失效得非常安静。一张按 `dt` 分区的订单表，1000 个分区，每个分区 2 GB：
+
+```sql
+-- 走裁剪：只扫 1 个分区，约 2 GB
+SELECT count(*) FROM orders WHERE dt = '2024-06-01';
+
+-- 不走裁剪：扫全部 1000 个分区，约 2 TB
+SELECT count(*) FROM orders WHERE date(create_time) = '2024-06-01';
+```
+
+第二条在语义上没错，结果也对，只是慢了一千倍。原因是分区裁剪发生在**读文件之前**，它只能看懂直接作用在分区列上的常量条件；一旦分区列被函数包住，或者条件写在非分区列上，优化器就只能老实全扫。
+
+同一类坑还有两个：
+
+- **分区列类型不匹配。** `dt` 是 string，写成 `WHERE dt = 20240601`（整数）会触发隐式转换，裁剪同样失效，而且不报任何警告。
+- **动态分区写入不加 `DISTRIBUTE BY`。** 每个 reducer 都可能给每个分区写一个文件：1000 个分区 × 200 个 reducer = 20 万个小文件。写的时候加一句 `DISTRIBUTE BY dt`，让同一个分区的数据汇到同一个 reducer，文件数降到 1000。
+
+分桶解决的是另一个问题。两张千万行的表按 `user_id` join，不分桶时两边都要 shuffle；都按 `user_id` 分成 256 桶之后，对应桶之间直接 join，shuffle 整个省掉。代价是桶数一旦定了就很难改，而且要求两边桶数相同或成整数倍。'''),
+        ('Metastore 是中枢，也是单点',
+         '''
+Hive 最有生命力的部分其实不是它的执行引擎（那早就被 Spark 和 Trino 接管了），而是 Metastore：
+
+''' + FIG_METASTORE_HUB + '''
+
+今天一个典型数据平台里，Hive、Spark SQL、Flink SQL、Trino 读的是同一个 Metastore——它是「这张表有哪些列、哪些分区、数据在哪」的唯一答案来源。这带来两个后果。
+
+**第一，它是单点。** Metastore 挂掉，四个引擎同时查不了表，而且各自报的错五花八门，排查时容易各查各的、绕一大圈。所以生产上 Metastore 必须做高可用，后端数据库也要独立运维，不能和别的业务库挤在一起。
+
+**第二，分区数会反噬它。** 分区信息存在 Metastore 的关系库里，一张表 10 万个分区，一次不带分区过滤的查询就要把 10 万条记录拉出来做规划。几张这样的表同时被查，Metastore 的数据库就成了瓶颈，表现是「SQL 还没开始跑就卡了半分钟」。
+
+分区爆炸最常见的来源是**分区列选得太细**：按小时分区一年就是 8760 个，再叠一个城市维度（300 个）就是 260 万个。经验法则是单表分区数控制在万级以内；需要更细的裁剪粒度时，用排序和文件内统计去做（也就是列式存储那一套），而不是继续加分区列。'''))
 
     write(
         'compute/trino', '进阶', ['Trino', 'Presto', '交互式查询', '联邦查询'],
@@ -366,7 +594,56 @@ Trino 可在一条 SQL 中关联多个数据源（如 Hive 事实表 + MySQL 维
             ('影响 Trino 查询性能的关键因素有哪些？', 'Connector 的分区裁剪与谓词下推能力、小文件数量、资源组与并发控制。'),
         ],
         ('交互式查询看延迟，联邦查询看瓶颈源',
-         '理解这两点，才能把 Trino 用在合适的场景。'))
+         '''
+联邦查询最违反直觉的一点：**耗时由最弱的那个 connector 决定，而不是由数据量最大的那一侧。**
+
+```sql
+SELECT o.order_id, u.city, o.amount
+FROM hive.dw.orders o
+JOIN mysql.crm.users u ON o.user_id = u.id
+WHERE o.dt = '2024-06-01'
+```
+
+两边的实际开销：
+
+| 侧 | 数据量 | Trino 做了什么 | 耗时 |
+| --- | --- | --- | --- |
+| hive.dw.orders | 1 亿行 | 分区裁剪后只扫 1 个分区，列裁剪只取 3 列 | 约 20 秒 |
+| mysql.crm.users | 500 万行 | **整表拉过来**，约 2 GB 走网络 | 约 3 分钟 |
+
+MySQL 那一侧只有 500 万行，却是瓶颈。原因是 join 条件 `o.user_id = u.id` 没法下推成 MySQL 能执行的过滤——Trino 不知道该捞哪些 id，只能把整张表拉过来在自己内存里 join。
+
+三种修复：
+
+1. **把维表同步进湖。** 最彻底也最常见：CRM 的用户表每天同步一次到 Iceberg，查询完全在湖内完成。
+2. **给 MySQL 侧加能下推的过滤。** 比如 `AND u.status = 'active'`，Trino 会把它下推成 MySQL 的 WHERE，拉取量先降一截。
+3. **指望动态过滤。** Trino 的 dynamic filtering 能把 build 端的 key 集合推到 probe 端，但对外部 connector 的支持程度不一，用之前要看执行计划确认它真的生效了。
+
+联邦查询的正确定位是**探索和临时取数**：它让你不用等数据同步就能把两个系统的数据拼起来看一眼。把它当成生产 ETL 的常规手段，就是在用网络带宽换开发便利。'''),
+        ('全内存执行，意味着什么',
+         '''
+Trino 的执行模型是纯流水线、纯内存：数据在算子之间以 page 的形式流动，不落中间结果。这是它交互式延迟的来源——没有 Stage 边界，没有 shuffle 文件，查询启动之后数据就一直在流。
+
+代价是**放不下就直接失败**：
+
+''' + FIG_SPILL_VS_FAIL + '''
+
+一个大表 join，build 端的哈希表超过单节点内存上限，查询立刻报内存超限并终止，不会像 Spark 那样落盘重试。
+
+这不是缺陷，是取舍：
+
+- Spark 面向「跑完就行」的批任务，花 20 分钟落盘重试也比失败强。
+- Trino 面向「人在屏幕前等」的交互查询，与其让你等 20 分钟拿到结果，不如 10 秒内告诉你这条查询不该这么写。
+
+实践上的分工因此很清楚：
+
+| 场景 | 给谁 | 理由 |
+| --- | --- | --- |
+| 分析师即席查询、看数 | Trino | 秒级响应，联邦能力 |
+| 大表 join、重型 ETL | Spark | 能落盘，跑得完 |
+| 定时产出的汇总表 | Spark | 稳定性优先，延迟不敏感 |
+
+新版本的 Trino 也支持落盘和容错执行，但开了之后延迟特性就向批处理靠拢了——**它解决的是「让 Trino 也能跑批」，而不是「让交互查询不再有内存上限」**。'''))
 
 if __name__ == '__main__':
     gen()

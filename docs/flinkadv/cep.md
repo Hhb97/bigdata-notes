@@ -95,7 +95,27 @@ summary: CEP 复杂事件处理：模式定义、匹配策略与超时处理
 
 ## 例子：模式、连续性、时间约束三者决定 CEP 的正确性与成本
 
-生产使用前先评估状态规模与误报率。
+一个很典型的风控模式：五分钟内连续三次登录失败，然后成功登录。
+
+```text
+begin("fail").where(登录失败).times(3).consecutive()
+  .followedBy("success").where(登录成功)
+  .within(Time.minutes(5))
+```
+
+三个写法各自在控制一件事：
+
+- **`times(3)` 配不配 `consecutive()`**——加了是严格连续，三次失败之间不能夹任何别的事件；不加是宽松连续，中间可以夹（「失败、浏览、失败、下单、失败」也算）。业务含义差别很大：严格连续更接近「有人在机器爆破」，宽松连续更接近「这个账号这段时间不太对」。
+- **`followedBy` 还是 `next`**——`next` 要求紧邻，`followedBy` 允许中间有其他事件。
+- **`within(5 分钟)`**——它不只是业务时间窗口，更是**状态清理的唯一依据**。
+
+最后这条决定了成本。把数字代进去：活跃用户 100 万，每人 5 分钟内平均 3 条登录相关事件，每条在 NFA 里占约 200 字节：
+
+```text
+状态量 ≈ 100 万 × 3 × 200 B ≈ 600 MB
+```
+
+600 MB 可以接受。但如果漏写 `within`，这些没走完的部分匹配**永远不会过期**——状态只增不减，跑几天就能把 TM 的磁盘撑满，而且 Checkpoint 会越做越慢直到超时。`within` 不是可选参数，它是 CEP 作业能不能长期稳定运行的前提。
 
 ## 深化：模式定义事件序列，连续性决定松紧，时间约束控制状态
 
@@ -105,6 +125,56 @@ summary: CEP 复杂事件处理：模式定义、匹配策略与超时处理
 
 > [!TIP] CEP 不是 SQL 的替代品
 > 简单过滤聚合用 SQL 更高效，CEP 适合跨事件的序列模式。
+
+## 进阶：CEP 存的不是事件，是没走完的半成品
+
+理解 CEP 的状态成本，关键是换一个计数单位：
+
+<figure class="fig">
+<svg viewBox="0 0 760 290" class="dg" role="img" aria-label="图 3：CEP 的状态是尚未走完的部分匹配而不是事件本身">
+<text class="th" x="380" y="28" text-anchor="middle">CEP 存的不是事件，是没走完的半成品</text>
+<rect class="b2" x="60" y="58" width="80" height="28" rx="6"/>
+<text class="ts" x="100" y="72" text-anchor="middle" dominant-baseline="middle">A</text>
+<rect class="b2" x="150" y="58" width="80" height="28" rx="6"/>
+<text class="ts" x="190" y="72" text-anchor="middle" dominant-baseline="middle">B</text>
+<rect class="b2" x="240" y="58" width="80" height="28" rx="6"/>
+<text class="ts" x="280" y="72" text-anchor="middle" dominant-baseline="middle">A</text>
+<rect class="b2" x="330" y="58" width="80" height="28" rx="6"/>
+<text class="ts" x="370" y="72" text-anchor="middle" dominant-baseline="middle">B</text>
+<rect class="b2" x="420" y="58" width="80" height="28" rx="6"/>
+<text class="ts" x="460" y="72" text-anchor="middle" dominant-baseline="middle">A</text>
+<rect class="b2" x="510" y="58" width="80" height="28" rx="6"/>
+<text class="ts" x="550" y="72" text-anchor="middle" dominant-baseline="middle">C</text>
+<text class="ts" x="640" y="72" dominant-baseline="middle">事件流</text>
+<text class="ts" x="24" y="152" dominant-baseline="middle">部分匹配</text>
+<rect class="b1" x="100" y="106" width="200" height="26" rx="6"/>
+<text class="ts" x="200" y="119" text-anchor="middle" dominant-baseline="middle">A B · 等 C</text>
+<rect class="b1" x="100" y="140" width="200" height="26" rx="6"/>
+<text class="ts" x="200" y="153" text-anchor="middle" dominant-baseline="middle">A B · 等 C</text>
+<rect class="b4" x="100" y="174" width="200" height="26" rx="6"/>
+<text class="ts" x="200" y="187" text-anchor="middle" dominant-baseline="middle">A · 等 B</text>
+<text class="ta" x="470" y="119" text-anchor="middle">每出现一个 A，就开一条新分支</text>
+<text class="ta" x="470" y="153" text-anchor="middle">在 C 到来之前它们都占着状态</text>
+<text class="ta" x="470" y="187" text-anchor="middle">within 到期才会被清掉</text>
+<text class="ta" x="380" y="222" text-anchor="middle">状态量 = 活跃 key 数 × within 内的分支数</text>
+<rect class="bg" x="40" y="236" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="254" text-anchor="middle" dominant-baseline="middle">不写 within，这些半成品永远不过期，状态只增不减</text>
+<text class="ts" x="380" y="274" text-anchor="middle" dominant-baseline="middle">宽松连续能匹配得更多，代价就是同时活着的分支更多</text>
+</svg>
+<figcaption>图 3：换一个计数单位看 CEP，成本从哪来就一目了然</figcaption>
+</figure>
+
+模式 `A → B → C` 在事件流上跑的时候，每遇到一个 A，NFA 就开出一条新的部分匹配分支。这条分支要一直留着，直到它等到 C（匹配成功，输出并释放），或者等到超时（`within` 到期，丢弃并释放）。在那之前，它一直占着状态。
+
+这解释了几件直觉上不太好理解的事：
+
+**为什么宽松连续比严格连续贵得多。** 严格连续下，一旦出现不匹配的事件，这条分支立刻作废；宽松连续下它会一直等着，于是同时存活的分支数量大得多。模式里再有 `oneOrMore()` 这种可变长度的量词，分支数会组合式增长。
+
+**为什么「流量大但模式简单」不一定便宜。** 成本取决于有多少条分支同时活着，而不是流量本身。一个 `A → B` 的简单模式，如果 A 极其常见而 B 极其罕见，那么几乎每个 A 都会变成一条长期挂着的分支。
+
+**为什么要把 `within` 调小。** 它直接决定分支的存活时间。5 分钟改成 1 分钟，同时存活的分支数差不多降到五分之一。
+
+所以 CEP 作业的调优顺序是：先确认 `within` 尽可能贴近业务真实需要，再确认连续性语义是不是真要那么松，最后才考虑加并行度——前两项能降一个数量级，最后一项只能线性摊薄。
 
 ## 常见坑
 
