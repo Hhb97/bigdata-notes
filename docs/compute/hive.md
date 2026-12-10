@@ -94,7 +94,24 @@ SQL → 解析 → 逻辑计划 → 物理计划 → 提交集群执行。Metast
 
 ## 例子：Hive 提供 SQL 与元数据，数仓需要建模与治理
 
-分清工具与体系，才能建出可维护的离线数仓。
+分区裁剪是 Hive 性能的地基，而它失效得非常安静。一张按 `dt` 分区的订单表，1000 个分区，每个分区 2 GB：
+
+```sql
+-- 走裁剪：只扫 1 个分区，约 2 GB
+SELECT count(*) FROM orders WHERE dt = '2024-06-01';
+
+-- 不走裁剪：扫全部 1000 个分区，约 2 TB
+SELECT count(*) FROM orders WHERE date(create_time) = '2024-06-01';
+```
+
+第二条在语义上没错，结果也对，只是慢了一千倍。原因是分区裁剪发生在**读文件之前**，它只能看懂直接作用在分区列上的常量条件；一旦分区列被函数包住，或者条件写在非分区列上，优化器就只能老实全扫。
+
+同一类坑还有两个：
+
+- **分区列类型不匹配。** `dt` 是 string，写成 `WHERE dt = 20240601`（整数）会触发隐式转换，裁剪同样失效，而且不报任何警告。
+- **动态分区写入不加 `DISTRIBUTE BY`。** 每个 reducer 都可能给每个分区写一个文件：1000 个分区 × 200 个 reducer = 20 万个小文件。写的时候加一句 `DISTRIBUTE BY dt`，让同一个分区的数据汇到同一个 reducer，文件数降到 1000。
+
+分桶解决的是另一个问题。两张千万行的表按 `user_id` join，不分桶时两边都要 shuffle；都按 `user_id` 分成 256 桶之后，对应桶之间直接 join，shuffle 整个省掉。代价是桶数一旦定了就很难改，而且要求两边桶数相同或成整数倍。
 
 ## 深化：Metastore 是元数据中枢，分区裁剪是性能基础
 
@@ -104,6 +121,44 @@ SQL → 解析 → 逻辑计划 → 物理计划 → 提交集群执行。Metast
 
 > [!TIP] Hive 不等于数仓
 > 它只是 SQL 与元数据层，数仓还需要建模规范、分层与治理。
+
+## 进阶：Metastore 是中枢，也是单点
+
+Hive 最有生命力的部分其实不是它的执行引擎（那早就被 Spark 和 Trino 接管了），而是 Metastore：
+
+<figure class="fig">
+<svg viewBox="0 0 760 316" class="dg" role="img" aria-label="图 3：Metastore 作为多引擎共享的元数据中枢与单点">
+<text class="th" x="380" y="28" text-anchor="middle">Metastore 是中枢，也是单点</text>
+<rect class="b1" x="60" y="56" width="130" height="32" rx="8"/>
+<text class="ts" x="125" y="72" text-anchor="middle" dominant-baseline="middle">Hive</text>
+<rect class="b1" x="570" y="56" width="130" height="32" rx="8"/>
+<text class="ts" x="635" y="72" text-anchor="middle" dominant-baseline="middle">Spark SQL</text>
+<rect class="b1" x="60" y="192" width="130" height="32" rx="8"/>
+<text class="ts" x="125" y="208" text-anchor="middle" dominant-baseline="middle">Flink SQL</text>
+<rect class="b1" x="570" y="192" width="130" height="32" rx="8"/>
+<text class="ts" x="635" y="208" text-anchor="middle" dominant-baseline="middle">Trino</text>
+<line class="la" x1="190" y1="72" x2="296" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="570" y1="72" x2="464" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="190" y1="208" x2="296" y2="158" marker-end="url(#arr-a)"/>
+<line class="la" x1="570" y1="208" x2="464" y2="158" marker-end="url(#arr-a)"/>
+<rect class="b5" x="300" y="112" width="160" height="56" rx="9"/>
+<text class="ts" x="380" y="132" text-anchor="middle" dominant-baseline="middle">Hive Metastore</text>
+<text class="ts" x="380" y="154" text-anchor="middle" dominant-baseline="middle">表、分区、字段</text>
+<text class="ta" x="380" y="248" text-anchor="middle">它挂了，四个引擎一起查不了表</text>
+<rect class="bg" x="40" y="262" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="280" text-anchor="middle" dominant-baseline="middle">一张表 10 万分区，一次查询就要从它拉 10 万条分区记录</text>
+<text class="ts" x="380" y="300" text-anchor="middle" dominant-baseline="middle">所以它要做高可用，而且分区数要控制在万级以内</text>
+</svg>
+<figcaption>图 3：Hive 最有生命力的不是执行引擎，是这张共享的元数据表</figcaption>
+</figure>
+
+今天一个典型数据平台里，Hive、Spark SQL、Flink SQL、Trino 读的是同一个 Metastore——它是「这张表有哪些列、哪些分区、数据在哪」的唯一答案来源。这带来两个后果。
+
+**第一，它是单点。** Metastore 挂掉，四个引擎同时查不了表，而且各自报的错五花八门，排查时容易各查各的、绕一大圈。所以生产上 Metastore 必须做高可用，后端数据库也要独立运维，不能和别的业务库挤在一起。
+
+**第二，分区数会反噬它。** 分区信息存在 Metastore 的关系库里，一张表 10 万个分区，一次不带分区过滤的查询就要把 10 万条记录拉出来做规划。几张这样的表同时被查，Metastore 的数据库就成了瓶颈，表现是「SQL 还没开始跑就卡了半分钟」。
+
+分区爆炸最常见的来源是**分区列选得太细**：按小时分区一年就是 8760 个，再叠一个城市维度（300 个）就是 260 万个。经验法则是单表分区数控制在万级以内；需要更细的裁剪粒度时，用排序和文件内统计去做（也就是列式存储那一套），而不是继续加分区列。
 
 ## 常见坑
 

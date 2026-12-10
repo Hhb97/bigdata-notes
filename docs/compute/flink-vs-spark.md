@@ -99,7 +99,24 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 
 ## 例子：先定需求，再定引擎，最后定共存方式
 
-这是避免技术选型翻车的基本顺序。
+四个真实需求，判一遍：
+
+| 需求 | 延迟要求 | 有没有状态 | 判给谁 | 为什么 |
+| --- | --- | --- | --- | --- |
+| 风控拦截 | 200 ms | 有，按用户累积 | **Flink** | 微批到不了这个延迟 |
+| 每日 GMV 报表 | 次日出 | 无 | **Spark** | 批处理吞吐性价比高得多 |
+| 实时大屏 | 5 秒 | 有，窗口聚合 | **Flink** | 延迟要求落在流处理区间 |
+| 重算三个月历史 | 跑完就行 | 无 | **Spark** | 有界数据，批处理更省资源 |
+
+判据只有两条：**延迟要求**和**有没有状态**。第一行和第三行都给了 Flink，不是因为它更先进，而是因为它们落在同一个区间；第二行和第四行给 Spark，也不是因为它更成熟，而是因为批处理在有界数据上单位成本更低。
+
+定完引擎，第三步是定共存方式。实际项目里两者几乎总是并存，关键是**让它们共用一套存储和一套口径**：
+
+- Flink 写 ODS 和 DWD，分钟级入湖，落在 Iceberg 表上。
+- Spark 读同一批 DWD 表，跑 DWS 汇总、历史回补、数据修正。
+- 两边读写的是同一张表，而不是「实时一套表、离线一套表」。
+
+这一条做到了，才算没有把 Lambda 的老问题原样搬进湖仓。
 
 ## 深化：按延迟、状态与一致性选型，而非流行度
 
@@ -109,6 +126,48 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 
 > [!TIP] 流批一体不等于一个引擎包打天下
 > 多数生产系统是 Flink + Spark 共存，共享存储与口径。
+
+## 进阶：迁移成本在哪：不是 API
+
+「从 Spark Streaming 迁到 Flink」这件事，大家本能地先估 API 改写的工作量，而这恰恰是最便宜的一块：
+
+<figure class="fig">
+<svg viewBox="0 0 760 316" class="dg" role="img" aria-label="图 3：Spark 到 Flink 迁移时各部分的可移植程度">
+<text class="th" x="380" y="28" text-anchor="middle">迁移时真正贵的，不是 API</text>
+<rect class="b2" x="40" y="58" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="73" text-anchor="middle" dominant-baseline="middle">业务逻辑与 UDF</text>
+<text class="ta" x="240" y="78">大体可移植，改的是算子名</text>
+<rect class="b3" x="40" y="96" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="111" text-anchor="middle" dominant-baseline="middle">SQL</text>
+<text class="ta" x="240" y="116">语法接近，时间函数与窗口要逐条核</text>
+<rect class="b4" x="40" y="134" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="149" text-anchor="middle" dominant-baseline="middle">时间语义</text>
+<text class="ta" x="240" y="154">事件时间、水位、迟到策略整体重设计</text>
+<rect class="b4" x="40" y="172" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="187" text-anchor="middle" dominant-baseline="middle">状态</text>
+<text class="ta" x="240" y="192">迁不过去，只能从历史数据重跑一遍</text>
+<rect class="b4" x="40" y="210" width="180" height="30" rx="7"/>
+<text class="ts" x="130" y="225" text-anchor="middle" dominant-baseline="middle">快照</text>
+<text class="ta" x="240" y="230">两边的快照格式跨引擎完全不兼容</text>
+<text class="ta" x="380" y="256" text-anchor="middle">前两项是工作量，后三项是必须重新来过</text>
+<rect class="bg" x="40" y="264" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="282" text-anchor="middle" dominant-baseline="middle">状态迁不过去，意味着切换当天要留出重跑历史的时间窗</text>
+<text class="ts" x="380" y="302" text-anchor="middle" dominant-baseline="middle">更现实的做法是两边并行跑一段，对完数再切流量</text>
+</svg>
+<figcaption>图 3：先估 API 改写量，恰恰是把最便宜的一块当成了全部</figcaption>
+</figure>
+
+**可移植的部分。** 业务逻辑、UDF、绝大多数转换算子，概念一一对应，改的主要是算子名和包名。SQL 层面语法也接近，但时间函数、窗口语法的写法要逐条核对。
+
+**必须重新设计的部分。** 时间语义是最大的一块：Spark Streaming 以处理时间和微批为主，Flink 的事件时间加 Watermark 是另一套世界观。原来「按批次边界算窗口」的逻辑，在 Flink 里要重新表达成事件时间窗口加迟到策略——这不是翻译，是重写。
+
+**根本迁不过去的部分。** 状态和快照。两边的快照格式是完全不同的东西，不存在转换工具。这意味着切换当天，**有状态作业的历史累积值必须从数据源重跑一遍**。一个累积了半年状态的作业，光这件事本身就是一个需要单独排期的项目。
+
+所以更现实的迁移路径不是「某天切过去」，而是：
+
+1. 新作业直接用新引擎写，旧的不动。
+2. 旧作业里真正值得迁的，两边并行跑一段时间，对完数再切流量。
+3. 对不上数的时候，差异几乎总是出在时间语义上——先查两边的窗口边界各自是怎么定的。
 
 ## 常见坑
 

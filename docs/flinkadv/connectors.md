@@ -90,7 +90,23 @@ Debezium/Flink CDC 读取数据库 binlog，把 INSERT/UPDATE/DELETE 转成变�
 
 ## 例子：先确认语义，再确认一致性，最后确认运维影响
 
-这三点决定一个 Connector 能否在生产可靠使用。
+CDC 最容易低估的是**全量快照阶段对源库的压力**。一张 2 亿行、80 GB 的订单表：
+
+```text
+chunk 大小 8096 行  →  约 24700 个 chunk
+快照并行度 8，单 chunk 约 200 ms
+耗时 ≈ 24700 × 0.2 / 8 ≈ 618 秒 ≈ 10 分钟
+```
+
+10 分钟听起来不长，但这 10 分钟里源库要多承受 80 GB 的顺序读：InnoDB 的 buffer pool 会被这些历史数据刷掉一大半，线上查询的缓存命中率随之掉下来。**真正的影响不是快照本身慢，是快照期间业务查询变慢。**
+
+三个开关，按性价比排序：
+
+1. **`scan.startup.mode`。** `initial` 是全量加增量，`latest-offset` 是只读新变更。如果历史数据已经通过别的方式入湖了，就不该再跑一次全量——这是最省事的一招，很多人根本没意识到可以选。
+2. **读备库。** 快照走只读副本，主库完全不受影响。有备库的话这就是最优解。
+3. **`scan.incremental.snapshot.chunk.size`。** 调小 chunk 能让单次查询更轻、对源库更友好，但 chunk 总数变多、总耗时变长。这是「压力峰值」和「总时长」之间的权衡。
+
+还有两个前置条件，不满足根本跑不起来：binlog 必须开启且为 **ROW** 格式（`STATEMENT` 格式解析不出变更前后的值），`binlog_row_image` 要是 `FULL`，否则 UPDATE 的前镜像不全，下游没法做撤回。
 
 ## 深化：Source 定输入语义，Sink 定输出一致性，CDC 是实时入口
 
@@ -100,6 +116,74 @@ Debezium/Flink CDC 读取数据库 binlog，把 INSERT/UPDATE/DELETE 转成变�
 
 > [!TIP] CDC 不是普通消息队列
 > 它承载的是数据库变更语义（含主键、更新前后镜像），消费端必须按 changelog 处理。
+
+## 进阶：加一列，这条链上每一跳的反应都不一样
+
+Schema 变更是 CDC 链路最常见的事故源，因为它在不同的跳上行为完全不同：
+
+<figure class="fig">
+<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 3：一次加列在 CDC 链路各跳上的不同表现">
+<text class="th" x="380" y="28" text-anchor="middle">加一列，这条链上每一跳的反应都不一样</text>
+<rect class="b1" x="25" y="62" width="126" height="36" rx="8"/>
+<text class="ts" x="88" y="80" text-anchor="middle" dominant-baseline="middle">业务库</text>
+<line class="l" x1="151" y1="80" x2="169" y2="80" marker-end="url(#arr)"/>
+<rect class="b1" x="171" y="62" width="126" height="36" rx="8"/>
+<text class="ts" x="234" y="80" text-anchor="middle" dominant-baseline="middle">binlog</text>
+<line class="l" x1="297" y1="80" x2="315" y2="80" marker-end="url(#arr)"/>
+<rect class="b2" x="317" y="62" width="126" height="36" rx="8"/>
+<text class="ts" x="380" y="80" text-anchor="middle" dominant-baseline="middle">CDC Source</text>
+<line class="l" x1="443" y1="80" x2="461" y2="80" marker-end="url(#arr)"/>
+<rect class="b4" x="463" y="62" width="126" height="36" rx="8"/>
+<text class="ts" x="526" y="80" text-anchor="middle" dominant-baseline="middle">Flink 作业</text>
+<line class="l" x1="589" y1="80" x2="607" y2="80" marker-end="url(#arr)"/>
+<rect class="b4" x="609" y="62" width="126" height="36" rx="8"/>
+<text class="ts" x="672" y="80" text-anchor="middle" dominant-baseline="middle">湖表与下游</text>
+<rect class="bg" x="25" y="112" width="126" height="72" rx="8"/>
+<text class="ts" x="88" y="132" text-anchor="middle">加了一列</text>
+<text class="ts" x="88" y="152" text-anchor="middle">DDL 执行完</text>
+<text class="ts" x="88" y="172" text-anchor="middle">源头完成</text>
+<rect class="bg" x="171" y="112" width="126" height="72" rx="8"/>
+<text class="ts" x="234" y="132" text-anchor="middle">自动带上</text>
+<text class="ts" x="234" y="152" text-anchor="middle">ROW 格式</text>
+<text class="ts" x="234" y="172" text-anchor="middle">天然包含</text>
+<rect class="bg" x="317" y="112" width="126" height="72" rx="8"/>
+<text class="ts" x="380" y="132" text-anchor="middle">能解析</text>
+<text class="ts" x="380" y="152" text-anchor="middle">新列出现</text>
+<text class="ts" x="380" y="172" text-anchor="middle">在变更流里</text>
+<rect class="bg" x="463" y="112" width="126" height="72" rx="8"/>
+<text class="ts" x="526" y="132" text-anchor="middle">要看情况</text>
+<text class="ts" x="526" y="152" text-anchor="middle">加列一般可以</text>
+<text class="ts" x="526" y="172" text-anchor="middle">改类型会失败</text>
+<rect class="bg" x="609" y="112" width="126" height="72" rx="8"/>
+<text class="ts" x="672" y="132" text-anchor="middle">要手动</text>
+<text class="ts" x="672" y="152" text-anchor="middle">湖表 schema</text>
+<text class="ts" x="672" y="172" text-anchor="middle">不会自己跟着变</text>
+<text class="ta" x="380" y="212" text-anchor="middle">前三跳自动，后两跳要人盯，这就是变更管理的边界</text>
+<rect class="bg" x="40" y="226" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="244" text-anchor="middle" dominant-baseline="middle">加列通常安全，改类型和改主键几乎必然要重跑</text>
+<text class="ts" x="380" y="264" text-anchor="middle" dominant-baseline="middle">所以要把源库的 DDL 变更纳入发布流程，而不是事后救火</text>
+</svg>
+<figcaption>图 3：靠告警发现 schema 变了，永远慢一步——那一步里数据已经错了</figcaption>
+</figure>
+
+**源库到 binlog：自动。** ROW 格式的 binlog 本来就带完整行镜像，加了列自然就带上了。
+
+**binlog 到 CDC Source：自动。** Debezium 和 Flink CDC 能解析出新的列结构，新列会出现在变更流里。
+
+**CDC Source 到 Flink 作业：看情况。** 如果作业的表定义里没有这一列，它会被忽略——不报错，但也拿不到。如果是**改类型**（比如 `INT` 改成 `BIGINT`），状态序列化器可能不兼容，从 Savepoint 恢复时直接失败。
+
+**Flink 作业到湖表：要手动。** 湖表的 schema 不会自己跟着变。Iceberg 支持 schema evolution，但要有人去执行加列，而且要在写入作业更新之前做——顺序反了会写失败。
+
+一条经验规律：
+
+| 变更类型 | 风险 | 处理 |
+| --- | --- | --- |
+| 加列（可空） | 低 | 湖表先加列，再更新作业 |
+| 删列 | 中 | 先确认没有下游在读，湖表保留该列即可 |
+| 改类型 | **高** | 几乎必然要重跑，按新结构重建 |
+| 改主键 | **高** | upsert 语义彻底变了，必须重建 |
+
+所以 CDC 链路真正该做的事，不是等出问题再查，而是**把源库的 DDL 变更纳入发布流程**：业务侧要改表结构时，数据侧要能提前收到通知，排一次同步变更。靠告警去发现 schema 变了，永远慢一步，而那一步里数据已经错了。
 
 ## 常见坑
 

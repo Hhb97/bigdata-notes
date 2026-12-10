@@ -98,7 +98,34 @@ summary: Flink 并行度、反压与性能调优：定位瓶颈的系统方法
 
 ## 例子：沿数据流找最慢算子，优先处理倾斜与下游 IO
 
-这是从现象到根因的可靠路径，避免无效调参。
+反压的定位不靠猜，Flink UI 上两个指标就够了：`busyTimeMsPerSecond`（一秒里有多少毫秒在干活）和 `backPressuredTimeMsPerSecond`（一秒里有多少毫秒在被下游堵着）。
+
+一个真实作业的读数：
+
+| 算子 | busyTime | backPressuredTime | 判读 |
+| --- | --- | --- | --- |
+| Source | 120 | 870 | 被下游顶住，自己很闲 |
+| map 解析 | 150 | 840 | 同上 |
+| **查维表** | **980** | **10** | **瓶颈在这里** |
+| sink 写 ClickHouse | 200 | 0 | 很闲 |
+
+规律很简单：**沿着数据流往下找，第一个「busy 高、backPressured 低」的算子就是瓶颈**。它上游的所有算子都在被它堵着，它下游的所有算子都在挨饿。
+
+找到之后先算一笔账。查维表是同步调用，单次 RT 5 ms，并行度 8：
+
+```text
+吞吐上限 = 8 / 0.005 s = 1600 条/秒
+```
+
+而上游进来 2 万条/秒，差了 12 倍——这种差距下，调 Checkpoint 参数一点用都没有。
+
+三种改法：
+
+1. **加并行度**：8 调到 64，上限到 1.28 万条/秒。线性见效，但要 64 个 Slot，数据库也要扛 64 条并发连接。
+2. **改异步 IO**：`AsyncDataStream.unorderedWait`，capacity 配 100，一个并行实例同时压 100 个在途请求。上限一下到十万级，而 Slot 数不变。
+3. **加缓存**：维表命中率 90% 的话，真正打到数据库的请求直接降一个数量级。
+
+多数情况下 2 和 3 一起上，1 根本用不着。这就是「先找最慢环节，再调对应参数」的价值：**同样的效果，一个要 64 倍资源，一个不要**。
 
 ## 深化：先找最慢环节，再调对应参数，别全局盲调
 
@@ -108,6 +135,44 @@ summary: Flink 并行度、反压与性能调优：定位瓶颈的系统方法
 
 > [!TIP] 反压不等于 CPU 高
 > 反压也可能来自 IO 等待（写库慢、网络慢），此时 CPU 可能很低。
+
+## 进阶：并行度不是越大越好，它有三个天花板
+
+加并行度是最容易想到的办法，也最容易白加：
+
+<figure class="fig">
+<svg viewBox="0 0 760 280" class="dg" role="img" aria-label="图 3：并行度的三个天花板">
+<text class="th" x="380" y="28" text-anchor="middle">加并行度之前，先看撞到的是哪个天花板</text>
+<rect class="b1" x="40" y="62" width="200" height="34" rx="8"/>
+<text class="ts" x="140" y="79" text-anchor="middle" dominant-baseline="middle">Source 的分区数</text>
+<text class="ta" x="260" y="84">48 个分区，再多的实例只能空转</text>
+<rect class="b3" x="40" y="108" width="200" height="34" rx="8"/>
+<text class="ts" x="140" y="125" text-anchor="middle" dominant-baseline="middle">热点 key 的数量</text>
+<text class="ta" x="260" y="130">一个 key 只能落一个子任务，加人分不走</text>
+<rect class="b4" x="40" y="154" width="200" height="34" rx="8"/>
+<text class="ts" x="140" y="171" text-anchor="middle" dominant-baseline="middle">下游能接的连接数</text>
+<text class="ta" x="260" y="176">每个实例一条连接，数据库先被打爆</text>
+<text class="ta" x="380" y="212" text-anchor="middle">有效并行度 = 三个天花板里最低的那个</text>
+<rect class="bg" x="40" y="226" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="244" text-anchor="middle" dominant-baseline="middle">超过它再加并行度，只会多占 Slot，吞吐一点不涨</text>
+<text class="ts" x="380" y="264" text-anchor="middle" dominant-baseline="middle">真要突破，得先改分区数、打散热点，或者给下游加连接池</text>
+</svg>
+<figcaption>图 3：扩容之前先回答一个问题——现在撞的是哪一个</figcaption>
+</figure>
+
+**一、Source 的分区数。** Kafka 48 个分区，Source 并行度配 64，多出来的 16 个实例一条数据都读不到，纯占 Slot。而且它们还会让 Watermark 出问题——没有数据的实例不推进水位，整个作业的时间都会被它们拖住，除非配了 `withIdleness`。
+
+**二、热点 key 的数量。** `keyBy` 之后，同一个 key 的所有数据必然落在同一个子任务上。如果 80% 的流量集中在一个 key 上，并行度从 8 加到 80，那个倒霉的子任务还是要处理 80% 的数据。这时加并行度不但没用，还让另外 79 个实例闲着占资源。
+
+**三、下游能接的连接数。** 每个 Sink 子任务通常持有自己的连接。并行度 200 意味着数据库上 200 条连接，而很多生产库的连接数上限本来就只有几百——瓶颈于是从 Flink 转移到了数据库，而且是以数据库被打爆的形式转移的。
+
+所以扩容前先回答：现在撞的是哪一个？
+
+- 撞分区数 → 先扩分区（注意会打乱 key 的归属）。
+- 撞热点 key → 加盐打散做两阶段聚合，或者把热点单独旁路。
+- 撞连接数 → 用连接池、批量写入，或者在 Sink 前先 keyBy 收敛并发。
+
+这三条都处理完还不够快，加并行度才会真正见效。
 
 ## 常见坑
 

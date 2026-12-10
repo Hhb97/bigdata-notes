@@ -98,7 +98,38 @@ summary: Flink SQL 与 Table API：动态表、连续查询、CDC 与维表关�
 
 ## 例子：先判结果流类型，再选 Sink，最后处理维表与时间
 
-这四步构成 Flink SQL 落地的关键路径。
+同一张订单表，三条 SQL，结果流的类型完全不同：
+
+```sql
+-- A：追加流（append-only）
+SELECT user_id, amount FROM orders WHERE amount > 100;
+
+-- B：更新流（撤回），没有主键
+SELECT city, sum(amount) FROM orders GROUP BY city;
+
+-- C：更新流（upsert），GROUP BY 的键就是主键
+SELECT user_id, max(amount) FROM orders GROUP BY user_id;
+```
+
+然后才轮到选 Sink，因为 Sink 能不能接，取决于上面这个类型：
+
+| 结果流 | 普通 kafka | upsert-kafka | JDBC（有主键） |
+| --- | --- | --- | --- |
+| A 追加 | 可以 | 可以 | 可以 |
+| B 撤回 | **不行** | 不行，没有主键 | 不行 |
+| C 更新 | **不行** | 可以 | 可以 |
+
+B 和 C 写普通 Kafka 会在编译期就报错，大意是「这个 Sink 不支持消费更新消息」。很多人第一反应是去查 Kafka 配置，其实问题在 SQL 这一侧：**是查询产生了更新流，不是 Sink 坏了**。
+
+两条出路：给结果定义主键改用 `upsert-kafka`，或者把 changelog 原样序列化出去让下游自己处理。
+
+维表 join 是第三个坑。写成普通 join 时，Flink 会把维表也当成一条流，整张表进状态并永久保留；维表 100 万行就是 100 万条状态，而且维表更新后历史结果不会回溯。正确写法是 lookup join：
+
+```sql
+JOIN dim_user FOR SYSTEM_TIME AS OF o.proc_time AS u ON o.user_id = u.id
+```
+
+它在每条数据到来时去维表查一次（可配缓存），不进状态——语义是「用当时的维表值」，这通常也正是业务想要的。
 
 ## 深化：流是动态表，查询是连续查询，结果可能是更新流
 
@@ -108,6 +139,53 @@ summary: Flink SQL 与 Table API：动态表、连续查询、CDC 与维表关�
 
 > [!TIP] Flink SQL 不等于离线 SQL
 > 它永不结束、持续输出，且有时间与状态语义，拿离线 SQL 经验直接套用会出错。
+
+## 进阶：一条 GROUP BY，下游要收到几条消息
+
+撤回流的代价常被低估。`GROUP BY city` 这样的聚合，每来一条新数据都要修正之前发出去的结果，而修正的方式是**先撤回旧值，再发送新值**：
+
+<figure class="fig">
+<svg viewBox="0 0 760 284" class="dg" role="img" aria-label="图 3：撤回流下三条输入放大成四条输出">
+<text class="th" x="380" y="28" text-anchor="middle">一条输入，下游可能收到两条消息</text>
+<rect class="b1" x="60" y="62" width="200" height="28" rx="7"/>
+<text class="ts" x="160" y="76" text-anchor="middle" dominant-baseline="middle">订单 1 · 北京 100</text>
+<rect class="b1" x="60" y="100" width="200" height="28" rx="7"/>
+<text class="ts" x="160" y="114" text-anchor="middle" dominant-baseline="middle">订单 2 · 北京 150</text>
+<rect class="b1" x="60" y="138" width="200" height="28" rx="7"/>
+<text class="ts" x="160" y="152" text-anchor="middle" dominant-baseline="middle">订单 3 · 上海 80</text>
+<line class="la" x1="260" y1="110" x2="296" y2="114" marker-end="url(#arr-a)"/>
+<rect class="b5" x="300" y="84" width="140" height="70" rx="9"/>
+<text class="ts" x="370" y="108" text-anchor="middle" dominant-baseline="middle">GROUP BY city</text>
+<text class="ts" x="370" y="132" text-anchor="middle" dominant-baseline="middle">撤回模式</text>
+<line class="la" x1="440" y1="114" x2="476" y2="114" marker-end="url(#arr-a)"/>
+<rect class="b3" x="480" y="60" width="240" height="28" rx="7"/>
+<text class="ts" x="600" y="74" text-anchor="middle" dominant-baseline="middle">+I 北京 100</text>
+<rect class="b4" x="480" y="96" width="240" height="28" rx="7"/>
+<text class="ts" x="600" y="110" text-anchor="middle" dominant-baseline="middle">-U 北京 100 撤回</text>
+<rect class="b3" x="480" y="132" width="240" height="28" rx="7"/>
+<text class="ts" x="600" y="146" text-anchor="middle" dominant-baseline="middle">+U 北京 250</text>
+<rect class="b3" x="480" y="168" width="240" height="28" rx="7"/>
+<text class="ts" x="600" y="182" text-anchor="middle" dominant-baseline="middle">+I 上海 80</text>
+<text class="ta" x="380" y="216" text-anchor="middle">3 条输入变成 4 条输出，下游写入压力接近翻倍</text>
+<rect class="bg" x="40" y="230" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="248" text-anchor="middle" dominant-baseline="middle">有主键就走 upsert 语义，一个 key 只发一条最新值</text>
+<text class="ts" x="380" y="268" text-anchor="middle" dominant-baseline="middle">没主键的聚合只能走撤回流，Sink 必须能消费更新消息</text>
+</svg>
+<figcaption>图 3：省掉的那条 -U，就是 upsert 比撤回便宜的地方</figcaption>
+</figure>
+
+3 条输入变成 4 条输出。数据越多、同一个 key 被更新得越频繁，放大比例越接近 2 倍——下游要承受的是双倍写入量，以及「同一个 key 反复被改」的压力。
+
+能不能只发一条？能，前提是**下游认主键**。`upsert-kafka` 和带主键的 JDBC Sink 走的是 upsert 语义：同一个 key 只发最新值，收到的人按主键覆盖，省掉的正是那条 `-U`。
+
+所以这里有一个递进的判断：
+
+1. 查询产生的是追加流还是更新流？看有没有聚合、有没有可能修改已经发出的结果。
+2. 如果是更新流，结果有没有明确的主键？有就走 upsert，消息量直接少一半。
+3. 两者都没有，就只能用撤回流，并且要确认下游能正确处理 `-U`——不少存储会把它当成一条普通插入，结果是数字越算越大，而且没有任何报错。
+
+> [!TIP] mini-batch 能压掉一部分放大
+> 开启 `table.exec.mini-batch`，Flink 会把一小段时间内对同一个 key 的多次更新合并成一次再输出。对热点 key 多的聚合，这个开关常常比加并行度管用得多。
 
 ## 常见坑
 

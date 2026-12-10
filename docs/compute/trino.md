@@ -91,7 +91,31 @@ Trino 可在一条 SQL 中关联多个数据源（如 Hive 事实表 + MySQL 维
 
 ## 例子：交互式查询看延迟，联邦查询看瓶颈源
 
-理解这两点，才能把 Trino 用在合适的场景。
+联邦查询最违反直觉的一点：**耗时由最弱的那个 connector 决定，而不是由数据量最大的那一侧。**
+
+```sql
+SELECT o.order_id, u.city, o.amount
+FROM hive.dw.orders o
+JOIN mysql.crm.users u ON o.user_id = u.id
+WHERE o.dt = '2024-06-01'
+```
+
+两边的实际开销：
+
+| 侧 | 数据量 | Trino 做了什么 | 耗时 |
+| --- | --- | --- | --- |
+| hive.dw.orders | 1 亿行 | 分区裁剪后只扫 1 个分区，列裁剪只取 3 列 | 约 20 秒 |
+| mysql.crm.users | 500 万行 | **整表拉过来**，约 2 GB 走网络 | 约 3 分钟 |
+
+MySQL 那一侧只有 500 万行，却是瓶颈。原因是 join 条件 `o.user_id = u.id` 没法下推成 MySQL 能执行的过滤——Trino 不知道该捞哪些 id，只能把整张表拉过来在自己内存里 join。
+
+三种修复：
+
+1. **把维表同步进湖。** 最彻底也最常见：CRM 的用户表每天同步一次到 Iceberg，查询完全在湖内完成。
+2. **给 MySQL 侧加能下推的过滤。** 比如 `AND u.status = 'active'`，Trino 会把它下推成 MySQL 的 WHERE，拉取量先降一截。
+3. **指望动态过滤。** Trino 的 dynamic filtering 能把 build 端的 key 集合推到 probe 端，但对外部 connector 的支持程度不一，用之前要看执行计划确认它真的生效了。
+
+联邦查询的正确定位是**探索和临时取数**：它让你不用等数据同步就能把两个系统的数据拼起来看一眼。把它当成生产 ETL 的常规手段，就是在用网络带宽换开发便利。
 
 ## 深化：Coordinator 调度、Worker 执行、Connector 接入
 
@@ -101,6 +125,57 @@ Trino 可在一条 SQL 中关联多个数据源（如 Hive 事实表 + MySQL 维
 
 > [!TIP] Trino 不做作业级容错
 > 查询失败需重跑，不适合超长批处理任务。
+
+## 进阶：全内存执行，意味着什么
+
+Trino 的执行模型是纯流水线、纯内存：数据在算子之间以 page 的形式流动，不落中间结果。这是它交互式延迟的来源——没有 Stage 边界，没有 shuffle 文件，查询启动之后数据就一直在流。
+
+代价是**放不下就直接失败**：
+
+<figure class="fig">
+<svg viewBox="0 0 760 306" class="dg" role="img" aria-label="图 3：内存放不下时 Spark 落盘重试与 Trino 直接失败的对比">
+<text class="th" x="380" y="28" text-anchor="middle">放不下的时候，两个引擎的反应不一样</text>
+<rect class="b1" x="270" y="56" width="220" height="36" rx="8"/>
+<text class="ts" x="380" y="74" text-anchor="middle" dominant-baseline="middle">build 端放得进内存吗</text>
+<line class="la" x1="340" y1="92" x2="210" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="420" y1="92" x2="550" y2="124" marker-end="url(#arr-a)"/>
+<rect class="b3" x="80" y="128" width="240" height="40" rx="8"/>
+<text class="ts" x="200" y="148" text-anchor="middle" dominant-baseline="middle">放得下，两边都很快</text>
+<rect class="b4" x="440" y="128" width="240" height="40" rx="8"/>
+<text class="ts" x="560" y="148" text-anchor="middle" dominant-baseline="middle">放不下</text>
+<line class="la" x1="520" y1="168" x2="465" y2="182" marker-end="url(#arr-a)"/>
+<line class="la" x1="600" y1="168" x2="655" y2="182" marker-end="url(#arr-a)"/>
+<rect class="b2" x="380" y="186" width="170" height="56" rx="9"/>
+<text class="ts" x="465" y="206" text-anchor="middle" dominant-baseline="middle">Spark</text>
+<text class="ts" x="465" y="228" text-anchor="middle" dominant-baseline="middle">落盘重试，跑得完</text>
+<rect class="b4" x="570" y="186" width="170" height="56" rx="9"/>
+<text class="ts" x="655" y="206" text-anchor="middle" dominant-baseline="middle">Trino</text>
+<text class="ts" x="655" y="228" text-anchor="middle" dominant-baseline="middle">直接失败，内存超限</text>
+<text class="ta" x="200" y="202" text-anchor="middle">这是设计取舍，不是缺陷</text>
+<text class="ts" x="200" y="226" text-anchor="middle">交互式查询宁可快速失败</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">不落盘是为了保证交互式查询的延迟确定性</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">大表 join 和重型 ETL 交给 Spark，Trino 留给探索和看数</text>
+</svg>
+<figcaption>图 3：与其让你等二十分钟，不如十秒内告诉你这条查询不该这么写</figcaption>
+</figure>
+
+一个大表 join，build 端的哈希表超过单节点内存上限，查询立刻报内存超限并终止，不会像 Spark 那样落盘重试。
+
+这不是缺陷，是取舍：
+
+- Spark 面向「跑完就行」的批任务，花 20 分钟落盘重试也比失败强。
+- Trino 面向「人在屏幕前等」的交互查询，与其让你等 20 分钟拿到结果，不如 10 秒内告诉你这条查询不该这么写。
+
+实践上的分工因此很清楚：
+
+| 场景 | 给谁 | 理由 |
+| --- | --- | --- |
+| 分析师即席查询、看数 | Trino | 秒级响应，联邦能力 |
+| 大表 join、重型 ETL | Spark | 能落盘，跑得完 |
+| 定时产出的汇总表 | Spark | 稳定性优先，延迟不敏感 |
+
+新版本的 Trino 也支持落盘和容错执行，但开了之后延迟特性就向批处理靠拢了——**它解决的是「让 Trino 也能跑批」，而不是「让交互查询不再有内存上限」**。
 
 ## 常见坑
 
