@@ -23,7 +23,7 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 与传统数仓不同，湖仓各层通常落在**统一的湖表存储**上，通过元数据管理而非物理搬迁区分层级。
 
 <figure class="fig">
-<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 2：湖仓分层落在统一存储上，实时与离线写同一张表">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 1：湖仓分层落在统一存储上，实时与离线写同一张表">
 <text class="th" x="380" y="30" text-anchor="middle">实时与离线写同一张表，而不是两套存储</text>
 <rect class="b1" x="40" y="62" width="160" height="46" rx="9"/>
 <text class="tb" x="120" y="78" text-anchor="middle" dominant-baseline="middle">ODS</text>
@@ -55,7 +55,7 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 <text class="ts" x="510" y="207" text-anchor="middle" dominant-baseline="middle">Spark 离线修正：重算全量</text>
 <text class="ta" x="380" y="242" text-anchor="middle">判断标准：同一张表能不能既被实时写、又被离线读</text>
 </svg>
-<figcaption>图 2：两条链路写同一张表，才叫湖仓；写两套表就还是 Lambda</figcaption>
+<figcaption>图 1：两条链路写同一张表，才叫湖仓；写两套表就还是 Lambda</figcaption>
 </figure>
 
 分层还是那四层，变的是**层与层之间不再需要把数据搬一遍**。ODS 到 ADS 都在同一套湖表上，靠表和元数据区分，省掉了传统数仓里大量的导入导出作业。
@@ -63,7 +63,7 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 这也是判断"是不是真的湖仓"的标准：同一张表能不能既被 Flink 实时写入、又被 Spark 离线重算和 Trino 查询。做不到，就还是实时一套、离线一套的 Lambda，只是换了个名字。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：湖仓分层，各层共享统一湖表存储">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：湖仓分层，各层共享统一湖表存储">
 <rect class="b1" x="20" y="60" width="150" height="44" rx="9"/>
 <rect class="b2" x="195" y="60" width="150" height="44" rx="9"/>
 <rect class="b3" x="370" y="60" width="150" height="44" rx="9"/>
@@ -82,7 +82,7 @@ summary: 湖仓一体架构与治理：分层设计、元数据管理与数据�
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">治理（血缘/质量/权限）横切所有层</text>
 </svg>
-<figcaption>图 1：湖仓分层，各层共享统一湖表存储</figcaption>
+<figcaption>图 2：湖仓分层，各层共享统一湖表存储</figcaption>
 </figure>
 
 ## 二、治理三件套

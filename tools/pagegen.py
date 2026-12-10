@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """笔记页生成器：统一 front matter / 摘要 / 章节 / SVG 图 / 深化 / 常见坑 / 自测题 的骨架。"""
 import pathlib
+import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -58,5 +59,24 @@ def write(path, level, tags, summary, h1, abstract, sections, figure, deepen, pi
         parts += ['> [!QUESTION] %s' % q, '> %s' % a, '']
     p = ROOT / 'docs' / (path + '.md')
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text('\n'.join(parts).rstrip() + '\n', encoding='utf-8')
+    p.write_text(renumber_figures('\n'.join(parts).rstrip()) + '\n', encoding='utf-8')
     return p
+
+
+def renumber_figures(md):
+    """按 <figure> 在文中出现的先后，重排 aria-label 与 figcaption 里的「图 N」。
+
+    手写的第二张图常常嵌在第一节正文里，而 fig() 生成的那张插在第一节之后，
+    写死的编号就会前后颠倒。编号交给出现顺序，就不会再对不上。
+    """
+    counter = [0]
+
+    def fix(m):
+        counter[0] += 1
+        n = counter[0]
+        block = m.group(0)
+        block = re.sub(r'(aria-label=")图 \d+', lambda a: a.group(1) + '图 %d' % n, block, count=1)
+        block = re.sub(r'(<figcaption>)图 \d+', lambda a: a.group(1) + '图 %d' % n, block, count=1)
+        return block
+
+    return re.sub(r'<figure class="fig">[\s\S]*?</figure>', fix, md)

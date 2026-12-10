@@ -20,7 +20,7 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 - **向量化**：列式布局便于 CPU 批量处理。
 
 <figure class="fig">
-<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：查三列时行式要扫全部而列式只读三列">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 1：查三列时行式要扫全部而列式只读三列">
 <text class="th" x="380" y="30" text-anchor="middle">查 3 列时，行式要扫全部，列式只读 3 列</text>
 <text class="ts" x="40" y="76" dominant-baseline="middle">行式</text>
 <rect class="b4" x="150" y="62" width="85" height="28" rx="6"/>
@@ -55,7 +55,7 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 <text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">再加上同列数据类型相同、重复度高，字典编码和 RLE 的压缩率远胜行式</text>
 <text class="ts" x="380" y="224" text-anchor="middle" dominant-baseline="middle">footer 里的 min/max 还能让整个 Row Group 被跳过，这叫谓词下推</text>
 </svg>
-<figcaption>图 2：列裁剪省的是 IO，压缩省的是空间，下推省的是整块数据</figcaption>
+<figcaption>图 1：列裁剪省的是 IO，压缩省的是空间，下推省的是整块数据</figcaption>
 </figure>
 
 三种收益叠加在一起才是列式的真正优势：**列裁剪省 IO**（不读的列不从磁盘出来）、**压缩省空间**（同列类型相同、重复度高，字典编码和 RLE 效果远好于混合类型的行）、**谓词下推省整块**（footer 里的 min/max 让不满足条件的整个 Row Group 被跳过）。
@@ -63,7 +63,7 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 反过来看也能解释列式不适合什么：逐行的点查和频繁的单行更新，在列式上要拼装多个列块，反而比行式慢。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：从文件到列块再到谓词下推">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：从文件到列块再到谓词下推">
 <rect class="b1" x="20" y="60" width="180" height="44" rx="9"/>
 <rect class="b2" x="225" y="60" width="180" height="44" rx="9"/>
 <rect class="b3" x="430" y="60" width="150" height="44" rx="9"/>
@@ -82,7 +82,7 @@ summary: 列式存储格式：Parquet 与 ORC 的原理、压缩与查询优化
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">只读需要的列，并跳过不满足条件的行组</text>
 </svg>
-<figcaption>图 1：从文件到列块再到谓词下推</figcaption>
+<figcaption>图 2：从文件到列块再到谓词下推</figcaption>
 </figure>
 
 ## 二、核心概念

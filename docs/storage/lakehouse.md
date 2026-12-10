@@ -18,7 +18,7 @@ summary: 数据湖表格式对比：Iceberg、Hudi、Delta Lake 的核心机制
 表格式通过「数据文件 + 元数据文件 + 提交协议」解决这些问题的同时，保留对象存储的低成本与弹性。
 
 <figure class="fig">
-<svg viewBox="0 0 760 238" class="dg" role="img" aria-label="图 2：表格式通过原子切换快照指针实现提交与时间旅行">
+<svg viewBox="0 0 760 238" class="dg" role="img" aria-label="图 1：表格式通过原子切换快照指针实现提交与时间旅行">
 <text class="th" x="380" y="30" text-anchor="middle">原子提交：读者要么看到旧快照，要么看到新快照</text>
 <rect class="b1" x="50" y="62" width="150" height="44" rx="9"/>
 <text class="tb" x="125" y="78" text-anchor="middle" dominant-baseline="middle">Snapshot 1</text>
@@ -41,7 +41,7 @@ summary: 数据湖表格式对比：Iceberg、Hudi、Delta Lake 的核心机制
 <text class="ts" x="380" y="204" text-anchor="middle" dominant-baseline="middle">提交就是把指针从 snapshot 2 换成 snapshot 3，这一步是原子的</text>
 <text class="ts" x="380" y="222" text-anchor="middle" dominant-baseline="middle">读者在切换前后各自看到完整版本，永远不会读到写了一半的状态</text>
 </svg>
-<figcaption>图 2：旧快照不删，所以既能回滚，也能时间旅行</figcaption>
+<figcaption>图 1：旧快照不删，所以既能回滚，也能时间旅行</figcaption>
 </figure>
 
 核心机制只有一条：**提交 = 原子地换一次快照指针**。数据文件可以慢慢写、分批写，只要指针没切，读者看到的始终是上一个完整版本；指针一切，新版本整体生效。写到一半失败，指针没动，脏文件就是一堆没人引用的垃圾，清理掉即可。
@@ -49,7 +49,7 @@ summary: 数据湖表格式对比：Iceberg、Hudi、Delta Lake 的核心机制
 旧快照默认保留，这同时带来两个能力：**回滚**（指针换回去）和**时间旅行**（直接读旧 snapshot）。代价是要定期做过期清理，否则元数据和孤儿文件会越积越多。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：湖表格式在数据文件与引擎之间的元数据层">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：湖表格式在数据文件与引擎之间的元数据层">
 <rect class="b1" x="20" y="60" width="170" height="44" rx="9"/>
 <rect class="b2" x="215" y="60" width="170" height="44" rx="9"/>
 <rect class="b3" x="410" y="60" width="170" height="44" rx="9"/>
@@ -68,7 +68,7 @@ summary: 数据湖表格式对比：Iceberg、Hudi、Delta Lake 的核心机制
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">原子切换快照替代目录 rename</text>
 </svg>
-<figcaption>图 1：湖表格式在数据文件与引擎之间的元数据层</figcaption>
+<figcaption>图 2：湖表格式在数据文件与引擎之间的元数据层</figcaption>
 </figure>
 
 ## 二、三者对比

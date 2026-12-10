@@ -113,7 +113,21 @@ summary: Flink 监控指标、告警与稳定性实践
 
 ## 例子：先判是否在处理，再判能否恢复，最后定位瓶颈
 
-这是流处理监控的基本顺序。
+三层问题，每层一到两个指标，每条告警都要带「持续时间」：
+
+| 要回答什么 | 指标 | 阈值 | 持续 | 为什么这么定 |
+| --- | --- | --- | --- | --- |
+| 还在不在处理 | numRecordsOutPerSecond | 等于 0 | 5 分钟 | 最硬的信号，但要避开真实低峰 |
+| 落后多少 | records-lag-max | 持续上涨 | 10 分钟 | **绝对值没意义，趋势才有** |
+| 能不能恢复 | lastCheckpointDuration | 超过超时时间的 0.7 倍 | 连续 3 次 | 比失败告警提前发出 |
+| 能不能恢复 | numberOfFailedCheckpoints | 连续 2 次以上 | — | 离作业重启只差一次 |
+| 瓶颈在哪 | backPressuredTimeMsPerSecond | 大于 500 | 15 分钟 | 短时反压本来就是正常的 |
+
+「持续时间」这一列是告警能不能用的关键。不带持续时间的阈值告警，在流作业上几乎必然变成噪音：Checkpoint 偶尔慢一次、反压抖一下、低峰期吞吐掉到零，这些每天都在发生。告警一多就没人看，等真出事的时候，那条关键告警会淹没在三百条历史告警里。
+
+另外注意这几条的**排列顺序本身就是排查顺序**：先确认作业还在不在处理数据，再确认它能不能从故障里恢复，最后才去定位瓶颈在哪一段。顺序反了，常见的场面是对着反压指标调了半天参数，最后发现作业早就在反复重启。
+
+这张表里最容易配错的是 lag——它是最常被拿来做告警的指标，下一节专门说。
 
 ## 深化：吞吐看 lag，可靠性看 Checkpoint，瓶颈看反压
 
@@ -123,6 +137,63 @@ summary: Flink 监控指标、告警与稳定性实践
 
 > [!TIP] Checkpoint 成功不代表延迟正常
 > 快照成功只说明状态可靠，数据可能已严重积压。
+
+## 进阶：为什么 lag 的绝对值几乎没有参考价值
+
+三条曲线，同一条阈值线，结论完全不同：
+
+<figure class="fig">
+<svg viewBox="0 0 760 306" class="dg" role="img" aria-label="图 3：三种 lag 曲线与同一条阈值线的关系">
+<text class="th" x="380" y="28" text-anchor="middle">同一条阈值线，三种曲线三种结论</text>
+<rect class="bg" x="27" y="52" width="226" height="160" rx="10"/>
+<text class="th" x="140" y="76" text-anchor="middle">高位但很平</text>
+<line class="ld" x1="50" y1="130" x2="230" y2="130"/>
+<line class="l" x1="52" y1="110" x2="112" y2="107"/>
+<line class="l" x1="112" y1="107" x2="172" y2="111"/>
+<line class="l" x1="172" y1="111" x2="230" y2="108"/>
+<text class="ts" x="140" y="170" text-anchor="middle">一直在阈值之上</text>
+<text class="ta" x="140" y="194" text-anchor="middle">但没有恶化</text>
+<rect class="bg" x="267" y="52" width="226" height="160" rx="10"/>
+<text class="th" x="380" y="76" text-anchor="middle">持续上涨</text>
+<line class="ld" x1="290" y1="130" x2="470" y2="130"/>
+<line class="l" x1="292" y1="148" x2="352" y2="134"/>
+<line class="l" x1="352" y1="134" x2="412" y2="115"/>
+<line class="l" x1="412" y1="115" x2="470" y2="96"/>
+<text class="ts" x="380" y="170" text-anchor="middle">刚穿过阈值还在涨</text>
+<text class="ta" x="380" y="194" text-anchor="middle">真问题</text>
+<rect class="bg" x="507" y="52" width="226" height="160" rx="10"/>
+<text class="th" x="620" y="76" text-anchor="middle">尖峰后回落</text>
+<line class="ld" x1="530" y1="130" x2="710" y2="130"/>
+<line class="l" x1="532" y1="145" x2="588" y2="144"/>
+<line class="l" x1="588" y1="144" x2="610" y2="96"/>
+<line class="l" x1="610" y1="96" x2="640" y2="142"/>
+<line class="l" x1="640" y1="142" x2="710" y2="145"/>
+<text class="ts" x="620" y="170" text-anchor="middle">十分钟就追平了</text>
+<text class="ta" x="620" y="194" text-anchor="middle">一次抖动</text>
+<text class="ta" x="380" y="238" text-anchor="middle">只看绝对值：第一种天天报，第三种报了没用，第二种报得太晚</text>
+<rect class="bg" x="40" y="252" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="270" text-anchor="middle" dominant-baseline="middle">lag 的告警条件是「增长率为正且持续 N 分钟」，不是「大于某个数」</text>
+<text class="ts" x="380" y="290" text-anchor="middle" dominant-baseline="middle">每条告警都要配持续时间，否则抖动会把真正的问题淹掉</text>
+</svg>
+<figcaption>图 3：绝对值告诉你落后多少，趋势才告诉你要不要管</figcaption>
+</figure>
+
+**高位但很平。** 作业一直落后 50 万条，但这个数字一个月没变过。这说明处理能力和上游产出是匹配的，中间只是固定隔着一段缓冲——完全正常。按绝对值告警，这个作业天天在报，报到最后没人看。
+
+**持续上涨。** 刚穿过阈值，斜率没有变缓的迹象。这是真问题：处理能力已经跟不上产出，不干预只会越积越多。但注意，在它穿过阈值**之前**，趋势就已经很明确了——按绝对值告警，这几十分钟的提前量全被浪费掉了。
+
+**尖峰后回落。** 上游一次批量导入造成的突刺，作业用十分钟追平。报了也没有任何动作可做。
+
+所以 lag 的告警条件应该写成「**增长率为正，且持续 N 分钟**」，而不是「大于某个数」：
+
+```text
+deriv(records_lag_max[10m]) > 0  且持续 10 分钟
+```
+
+绝对值仍然有用，但用在别处——用来估「如果现在停了，追平要多久」。这是故障现场决定要不要临时扩容的依据，不是日常告警的依据。
+
+> [!TIP] 一条经验
+> 一个告警如果一个月内触发超过五次而每次都不需要动作，它就该被改掉或删掉。留着它的唯一效果，是让下一条真告警更容易被忽略。
 
 ## 常见坑
 

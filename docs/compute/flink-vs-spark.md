@@ -24,7 +24,7 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 | SQL 生态 | Flink SQL | Spark SQL（更成熟） |
 
 <figure class="fig">
-<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 2：微批处理与逐事件处理在延迟上的差别">
+<svg viewBox="0 0 760 240" class="dg" role="img" aria-label="图 1：微批处理与逐事件处理在延迟上的差别">
 <text class="th" x="380" y="30" text-anchor="middle">微批攒一攒再算，逐条来一条算一条</text>
 <text class="ts" x="40" y="82" dominant-baseline="middle">Spark 微批</text>
 <rect class="b4" x="130" y="66" width="150" height="32" rx="7"/>
@@ -50,7 +50,7 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 <text class="ts" x="380" y="194" text-anchor="middle" dominant-baseline="middle">微批的延迟下限就是批间隔，调小批间隔会让调度开销占比急升</text>
 <text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">所以「Spark 也能实时」没错，但秒级以下和精细事件时间是另一回事</text>
 </svg>
-<figcaption>图 2：延迟差的不是实现快慢，是模型本身的下限</figcaption>
+<figcaption>图 1：延迟差的不是实现快慢，是模型本身的下限</figcaption>
 </figure>
 
 延迟上的差距不是"谁实现得更快"，而是模型本身的下限：微批必须先攒满一个批间隔才能开算，这个间隔就是延迟的地板。把间隔调到 100ms，调度和任务启动的固定开销占比会急剧上升，吞吐反而下降。
@@ -58,7 +58,7 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 所以「Spark 也能做实时」这句话本身没错——秒级场景它完全够用；但秒级以下的延迟要求，以及需要精细事件时间和复杂状态的场景，微批模型会很吃力。
 
 <figure class="fig">
-<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 1：按需求而非流行度做引擎选型">
+<svg viewBox="0 0 760 210" class="dg" role="img" aria-label="图 2：按需求而非流行度做引擎选型">
 <rect class="b1" x="20" y="60" width="190" height="46" rx="9"/>
 <rect class="b2" x="235" y="60" width="190" height="46" rx="9"/>
 <rect class="b3" x="450" y="60" width="190" height="46" rx="9"/>
@@ -77,7 +77,7 @@ summary: Flink 与 Spark 的对比与选型：时间语义、延迟、状态与�
 <rect class="bg" x="20" y="178" width="720" height="24" rx="7"/>
 <text class="ts" x="380" y="190" text-anchor="middle" dominant-baseline="middle">两者常共存，共享湖表存储与统一口径</text>
 </svg>
-<figcaption>图 1：按需求而非流行度做引擎选型</figcaption>
+<figcaption>图 2：按需求而非流行度做引擎选型</figcaption>
 </figure>
 
 ## 二、什么时候选谁
