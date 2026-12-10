@@ -96,7 +96,22 @@ Watermark 是一条特殊记录，表示「事件时间已推进到 T，早于 T
 
 ## 例子：先定业务时间语义，再调 Watermark 与迟到策略
 
-三者构成一个完整的事件时间方案，缺一不可。
+设一个 10 秒滚动窗口，`maxOutOfOrderness = 5s`，`allowedLateness = 60s`，再配一个侧输出。窗口 `[12:00:00, 12:00:10)` 会这样对待四条数据：
+
+| 事件时间 | 到达时的 Watermark | 发生了什么 |
+| --- | --- | --- |
+| 12:00:03 | 12:00:02 | 正常进窗口 |
+| 12:00:07 | 12:00:12 | 窗口已触发过一次；仍在 allowedLateness 内，**窗口重新触发，下游收到更新后的结果** |
+| 12:00:08 | 12:01:30 | 超过 allowedLateness，窗口状态已清理，**进侧输出流** |
+| 12:00:09 | 12:00:09 | 正常进窗口，Watermark 还没过 12:00:10 |
+
+三个参数各管一段，别混着调：
+
+- `maxOutOfOrderness` 决定**窗口什么时候第一次触发**：越大越晚触发，延迟越高，但第一次的结果越完整。
+- `allowedLateness` 决定**窗口状态留多久**：越大越能接住迟到数据，但状态占用时间也越长。
+- 侧输出决定**兜底怎么处理**：通常是写一张修正表，而不是直接丢掉。
+
+一个实用的定法：先用历史数据量一下乱序程度的 P99，拿它定 `maxOutOfOrderness`；`allowedLateness` 按业务能接受的「结果多久之后不再变」来定；侧输出永远要配，因为总有数据会迟到得离谱——没配侧输出，这些数据就是静悄悄地消失。
 
 ## 深化：事件时间是业务语义，Watermark 是推进声明，允许延迟是兜底
 
@@ -106,6 +121,49 @@ Watermark 是一条特殊记录，表示「事件时间已推进到 T，早于 T
 
 > [!TIP] Watermark 不是数据
 > 它是时间推进的信号，不携带业务数据，用于触发窗口与定时器。
+
+## 进阶：Watermark 卡住不动，先查那个没数据的分区
+
+生产上最常见的 Watermark 故障不是「推进太快」，而是**根本不推进**：窗口一直不触发，下游一个结果都没有。原因几乎总是同一个机制：
+
+<figure class="fig">
+<svg viewBox="0 0 760 294" class="dg" role="img" aria-label="图 3：下游 Watermark 取所有上游的最小值，空闲分区会让它停住">
+<text class="th" x="380" y="28" text-anchor="middle">下游取上游的最小值，包括那个没数据的</text>
+<rect class="b1" x="40" y="56" width="200" height="30" rx="7"/>
+<text class="ts" x="140" y="71" text-anchor="middle" dominant-baseline="middle">分区 0 · 水位 12:00:10</text>
+<rect class="b1" x="40" y="94" width="200" height="30" rx="7"/>
+<text class="ts" x="140" y="109" text-anchor="middle" dominant-baseline="middle">分区 1 · 水位 12:00:09</text>
+<rect class="b4" x="40" y="132" width="200" height="30" rx="7"/>
+<text class="ts" x="140" y="147" text-anchor="middle" dominant-baseline="middle">分区 2 · 没有数据</text>
+<rect class="b1" x="40" y="170" width="200" height="30" rx="7"/>
+<text class="ts" x="140" y="185" text-anchor="middle" dominant-baseline="middle">分区 3 · 水位 12:00:11</text>
+<line class="la" x1="240" y1="71" x2="452" y2="112" marker-end="url(#arr-a)"/>
+<line class="la" x1="240" y1="109" x2="452" y2="124" marker-end="url(#arr-a)"/>
+<line class="la" x1="240" y1="147" x2="452" y2="140" marker-end="url(#arr-a)"/>
+<line class="la" x1="240" y1="185" x2="452" y2="152" marker-end="url(#arr-a)"/>
+<rect class="b5" x="456" y="96" width="274" height="76" rx="9"/>
+<text class="ts" x="593" y="122" text-anchor="middle" dominant-baseline="middle">下游水位 = min（全部上游）</text>
+<text class="ts" x="593" y="148" text-anchor="middle" dominant-baseline="middle">有一路不推进，整体就卡住</text>
+<text class="ta" x="380" y="222" text-anchor="middle">解法：withIdleness 把长期无数据的分区标记为空闲</text>
+<rect class="bg" x="40" y="238" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="256" text-anchor="middle" dominant-baseline="middle">空闲分区暂时退出 min 计算，一旦恢复发送数据又会重新参与</text>
+<text class="ts" x="380" y="276" text-anchor="middle" dominant-baseline="middle">窗口迟迟不触发时，先查有没有建了却没流量的分区</text>
+</svg>
+<figcaption>图 3：时间冻结的元凶，往往是那个一直没数据的分区</figcaption>
+</figure>
+
+多并行度算子的 Watermark 是**取所有上游输入的最小值**。这是正确性要求：只要还有一路可能发来更早的数据，就不能声明「这个时间点已经过去了」。但它同时意味着，只要有一路长期不发数据，整个作业的时间就冻结在那里。
+
+典型的触发场景有三类：
+
+1. **分区数多于实际有流量的分区**，比如建了 12 个分区但只有 3 个在写。
+2. **夜间低峰某些分区彻底没数据**，白天好好的作业，半夜就是不出结果。
+3. **按地域或业务线分 topic**，某一路的业务还没上线。
+
+解法是 `WatermarkStrategy.withIdleness(Duration.ofMinutes(1))`：超过这个时长没数据的分区被标记为空闲，暂时退出 min 计算；它一旦恢复发送数据，又会重新参与。
+
+> [!TIP] 空闲检测不是免费的
+> 一个分区被标记空闲之后，如果它随后发来很早的数据，这些数据就可能已经算迟到了。所以 idleness 的时长要明显大于该分区正常的数据间隔，否则是在用正确性换推进速度。
 
 ## 常见坑
 

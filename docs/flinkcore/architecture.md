@@ -112,7 +112,25 @@ Flink 内部有清晰的图演化链路：
 
 ## 例子：图演化与 Slot 共享是理解架构的两把钥匙
 
-前者解释代码如何变成分布式任务，后者解释并发与资源如何对应。
+一个作业的 Slot 账本，手算一遍就清楚了。假设作业是：
+
+```text
+source(p=6) -> map(p=6) -> keyBy -> window(p=12) -> sink(p=4)
+```
+
+先看成链：
+
+| 边界 | 并行度 | 转发方式 | 能否成链 |
+| --- | --- | --- | --- |
+| source → map | 6 → 6 | forward | 能，合并成一个 Task |
+| map → window | 6 → 12 | keyBy（hash） | 不能，并行度不同且要跨网络重分布 |
+| window → sink | 12 → 4 | rebalance | 不能，并行度不同 |
+
+于是物理上是三组 Task：`source+map` 六个、`window` 十二个、`sink` 四个，共 22 个子任务。
+
+再看 Slot：开启 slot sharing（默认）时，一个 slot 能放下「每个算子各一个子任务」，所以**需要的 slot 数 = 最大并行度 = 12**。按一个 TM 配 4 个 slot 算，3 个 TM 就够了。
+
+关掉 sharing 呢？6 + 12 + 4 = 22 个 slot，需要 6 个 TM——资源翻一倍，换来的只是算子之间的物理隔离。除非某个算子有明确的隔离诉求（比如它会吃掉整台机器的内存），否则这笔钱不值得花。
 
 ## 深化：并行度决定并发，Slot 决定容量，算子链决定打包
 
@@ -122,6 +140,48 @@ Flink 内部有清晰的图演化链路：
 
 > [!TIP] 并行度不是 Slot 数
 > 并行度是算子级别的并发度，Slot 是 TM 的资源槽；二者通过 slot sharing 关联但不相等。
+
+## 进阶：JM 挂掉之后，那几十秒都花在哪
+
+「JM 高可用是生产必选项」这句话，看过恢复时间的分解才有体感：
+
+<figure class="fig">
+<svg viewBox="0 0 760 250" class="dg" role="img" aria-label="图 3：JobManager 故障恢复的时间线与各段耗时">
+<text class="th" x="380" y="26" text-anchor="middle">JM 挂掉之后，时间都花在哪</text>
+<line class="l" x1="50" y1="130" x2="710" y2="130" marker-end="url(#arr)"/>
+<line class="ld" x1="70" y1="122" x2="70" y2="138"/>
+<line class="ld" x1="190" y1="122" x2="190" y2="138"/>
+<line class="ld" x1="310" y1="122" x2="310" y2="138"/>
+<line class="ld" x1="430" y1="122" x2="430" y2="138"/>
+<line class="ld" x1="550" y1="122" x2="550" y2="138"/>
+<line class="ld" x1="670" y1="122" x2="670" y2="138"/>
+<text class="ts" x="70" y="100" text-anchor="middle">JM 挂掉</text>
+<text class="ts" x="190" y="100" text-anchor="middle">心跳超时</text>
+<text class="ts" x="310" y="100" text-anchor="middle">选出新 JM</text>
+<text class="ts" x="430" y="100" text-anchor="middle">申请 Slot</text>
+<text class="ts" x="550" y="100" text-anchor="middle">状态下载完</text>
+<text class="ts" x="670" y="100" text-anchor="middle">追上积压</text>
+<text class="ts" x="70" y="156" text-anchor="middle">0s</text>
+<text class="ts" x="190" y="156" text-anchor="middle">50s</text>
+<text class="ts" x="310" y="156" text-anchor="middle">52s</text>
+<text class="ts" x="430" y="156" text-anchor="middle">57s</text>
+<text class="ts" x="550" y="156" text-anchor="middle">87s</text>
+<text class="ts" x="670" y="156" text-anchor="middle">视积压而定</text>
+<text class="ta" x="130" y="180" text-anchor="middle">这 50 秒只是在等心跳超时</text>
+<rect class="bg" x="40" y="196" width="680" height="46" rx="9"/>
+<text class="ts" x="380" y="214" text-anchor="middle" dominant-baseline="middle">默认心跳超时 50 秒，是整个恢复过程里最大的一段，而它只是在等发现</text>
+<text class="ts" x="380" y="234" text-anchor="middle" dominant-baseline="middle">调小能更快发现，但太小会在 GC 或网络抖动时误判，把好好的 TM 踢掉</text>
+</svg>
+<figcaption>图 3：恢复时间的大头不是重启，是发现故障和追回积压</figcaption>
+</figure>
+
+最反直觉的是第一段：**故障发生到被发现，默认要等 50 秒**（`heartbeat.timeout` 默认 50000 毫秒）。这段时间里作业其实已经不工作了，但谁都不知道。真正的选主和重新调度加起来反而只有几秒。
+
+第二大段是状态下载。状态越大这一段越长；RocksDB 增量 Checkpoint 能减少上传量，但恢复时仍要把需要的 SST 文件拉到本地。
+
+最后一段最容易被低估：**追积压**。作业停了 90 秒，上游就堆了 90 秒的数据，恢复后要用高于正常流量的吞吐把它追回来。如果作业平时就跑在 80% 水位上，追积压会很慢甚至追不上——这才是「平时留出 30% 余量」的现实理由，而不是什么保守习惯。
+
+所以缩短恢复时间有三个方向，优先级依次是：调小心跳超时（但别调到会把一次 Full GC 误判成宕机的程度）、控制状态大小、给作业留出追数据的吞吐余量。
 
 ## 常见坑
 
